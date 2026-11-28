@@ -17,7 +17,7 @@ public:
     static ThemeManager &instance();
 
     void apply(AppTheme kind);
-    void apply(const Theme &theme);
+    void apply(const Theme &theme, bool animated = true);
     void toggle();
     AppTheme kind() const { return m_theme.kind; }
     const Theme &theme() const { return m_theme; }
@@ -38,8 +38,7 @@ private:
 
 void applyThemeTitleBar(QWidget *window);
 
-inline const Theme &currentTheme()
-{
+inline const Theme &currentTheme() {
     return ThemeManager::instance().theme();
 }
 

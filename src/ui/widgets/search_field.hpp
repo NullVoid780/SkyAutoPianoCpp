@@ -12,6 +12,7 @@ class SearchField final : public QLineEdit {
 public:
     explicit SearchField(QWidget *parent = nullptr);
 
+    void setTrailingActionVisible(bool visible);
     void applyTheme();
 
 private:

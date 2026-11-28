@@ -158,6 +158,9 @@ add_library(sky_platform STATIC
 target_link_libraries(sky_platform PUBLIC sky_core Qt6::Widgets PRIVATE dwmapi)
 
 add_library(sky_ui_base STATIC
+    ui/animation/expand_reveal.cpp
+    ui/animation/horizontal_expand.cpp
+    ui/animation/theme_transition.cpp
     ui/core/easing.cpp
     ui/core/elevation_layer.cpp
     ui/core/hover_tracker.cpp
@@ -213,6 +216,7 @@ target_link_libraries(sky_controllers
 add_library(sky_ui_main STATIC
     ui/main_window/add_sheet_button.cpp
     ui/main_window/bulk_toolbar.cpp
+    ui/main_window/expandable_search.cpp
     ui/main_window/library_model.cpp
     ui/main_window/library_view.cpp
     ui/main_window/loop_control.cpp

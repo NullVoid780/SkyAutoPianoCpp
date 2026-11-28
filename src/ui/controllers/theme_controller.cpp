@@ -165,7 +165,7 @@ void ThemeController::setKind(AppTheme kind) {
 
 void ThemeController::preview(const ThemeDefinition &draft, AppTheme kind) {
     m_previewing = true;
-    ThemeManager::instance().apply(composeTheme(draft, kind));
+    ThemeManager::instance().apply(composeTheme(draft, kind), false);
 }
 
 void ThemeController::endPreview() {

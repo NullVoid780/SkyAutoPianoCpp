@@ -41,7 +41,7 @@ flowchart TD
     MAIN --> CTRL["sky_controllers (PlayerController, ThemeController)"]
     SET --> CTRL
 
-    MAIN --> UIBASE["sky_ui_base (ui/core, ui/render, ui/widgets, ui/theme*)"]
+    MAIN --> UIBASE["sky_ui_base (ui/core, ui/animation, ui/render, ui/widgets, ui/theme*)"]
     SET --> UIBASE
     EDIT --> UIBASE
     ISSUE --> UIBASE
@@ -100,7 +100,7 @@ flowchart TD
 | **Crash Subsystem** | `sky_crash`, `crashreport` | `src/crash/` | `nlohmann_json`, `miniz`, Win32 | Any Qt module, `sky_core`, `sky_services`, `sky_ui_*`, `sky_app` |
 | **Foundation** | `sky_core`, `sky_model`, `sky_codec`, `sky_net`, `sky_platform` | `src/core/`, `src/model/`, `src/codec/`, `src/net/`, `src/platform/` | `Qt6::Core` (and `Qt6::Network` in `sky_net`, `Qt6::Widgets` in `sky_platform`) | `services/*`, `ui/*`, `app/*`, `crash/*` |
 | **Service Domains** | `sky_notifications`, `sky_report`, `sky_audio`, `sky_settings`, `sky_playback`, `sky_library`, `sky_store`, `sky_update` (`sky_services` aggregate) | `src/services/<domain>/` | Lower service domains (DAG), `sky_codec`, `sky_net`, `sky_model`, `sky_core`, `skyinput` | `Qt6::Widgets`, `Qt6::Gui`, `app/*`, `ui/*`, `crash/*` |
-| **Shared UI Base** | `sky_ui_base` | `src/ui/core/`, `src/ui/render/`, `src/ui/widgets/`, `src/ui/theme*` | `sky_platform`, `sky_model`, `sky_core`, `Qt6::Gui`, `Qt6::Widgets`, `Qt6::Svg` | `services/*`, `ui/controllers/*`, feature windows, `app/*`, `crash/*` |
+| **Shared UI Base** | `sky_ui_base` | `src/ui/core/`, `src/ui/animation/`, `src/ui/render/`, `src/ui/widgets/`, `src/ui/theme*` | `sky_platform`, `sky_model`, `sky_core`, `Qt6::Gui`, `Qt6::Widgets`, `Qt6::Svg` | `services/*`, `ui/controllers/*`, feature windows, `app/*`, `crash/*` |
 | **Presentation Controllers** | `sky_controllers` | `src/ui/controllers/` | `sky_ui_base`, required service domains, `sky_model`, `sky_core` | Feature windows, `app/*`, `crash/*` |
 | **Feature Windows** | `sky_ui_main`, `sky_ui_settings`, `sky_ui_editor`, `sky_ui_issue` | `src/ui/main_window/`, `src/ui/settings_window/`, `src/ui/editor_window/`, `src/ui/issue/` | `sky_ui_base`, `sky_controllers` (where needed), required service domains | Other feature windows, `app/*`, `crash/*` |
 | **App Shell & Entry** | `sky_app`, `skyautopiano` | `src/app/`, `src/main.cpp` | All UI, controller, service, `sky_crash`, `skyinput` targets | N/A (top layer) |

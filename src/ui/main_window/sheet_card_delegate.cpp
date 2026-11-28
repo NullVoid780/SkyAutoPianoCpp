@@ -16,87 +16,80 @@ namespace sky {
 namespace {
 
 constexpr qreal kSideInset = 20;
-constexpr qreal kTopInset = 8;
-constexpr qreal kCardHeight = 150;
-constexpr qreal kRadius = 16;
-constexpr qreal kContentInset = 14;
-constexpr qreal kPaddingX = 8;
-constexpr qreal kPaddingY = 16;
-constexpr qreal kTitleGap = 8;
-constexpr qreal kRowGap = 6;
-constexpr qreal kIconSize = 16;
-constexpr qreal kIconGap = 8;
+constexpr qreal kTopInset = 6;
+constexpr qreal kCardHeight = 84;
+constexpr qreal kRadius = 14;
+constexpr qreal kContentInset = 16;
+constexpr qreal kPaddingX = 6;
+constexpr qreal kPaddingY = 15;
+constexpr qreal kTitleGap = 10;
+constexpr qreal kMetaSeparator = 16;
+constexpr qreal kIconSize = 15;
+constexpr qreal kIconGap = 6;
 constexpr qreal kActionBox = 34;
-constexpr qreal kActionGlyph = 22;
-constexpr qreal kActionInset = 10;
-constexpr qreal kBadgeHeight = 22;
+constexpr qreal kActionGlyph = 20;
+constexpr qreal kActionInset = 12;
+constexpr qreal kBadgeHeight = 20;
 constexpr qreal kBadgePadding = 8;
 
-QFont titleFont()
-{
-    QFont font = FontLoader::font(20, QFont::Bold);
-    font.setLetterSpacing(QFont::AbsoluteSpacing, 0.2);
+QFont titleFont() {
+    QFont font = FontLoader::font(16, QFont::Bold);
+    font.setLetterSpacing(QFont::AbsoluteSpacing, 0.15);
     return font;
 }
 
-QFont infoFont()
-{
-    return FontLoader::font(13, QFont::Normal);
+QFont infoFont() {
+    return FontLoader::font(12, QFont::Normal);
 }
 
-QFont badgeFont()
-{
-    return FontLoader::font(12, QFont::Bold);
+QFont badgeFont() {
+    return FontLoader::font(11, QFont::Bold);
 }
 
 }  // namespace
 
 SheetCardDelegate::SheetCardDelegate(QObject *parent) : QStyledItemDelegate(parent) {}
 
-QSize SheetCardDelegate::sizeHint(const QStyleOptionViewItem &option, const QModelIndex &) const
-{
+QSize SheetCardDelegate::sizeHint(const QStyleOptionViewItem &option, const QModelIndex &) const {
     return QSize(option.rect.width(), kRowHeight);
 }
 
-QRectF SheetCardDelegate::cardRect(const QRect &rowRect)
-{
-    return QRectF(rowRect.left() + kSideInset, rowRect.top() + kTopInset, rowRect.width() - kSideInset * 2, kCardHeight);
+QRectF SheetCardDelegate::cardRect(const QRect &rowRect) {
+    return QRectF(rowRect.left() + kSideInset, rowRect.top() + kTopInset,
+                  rowRect.width() - kSideInset * 2, kCardHeight);
 }
 
-QRectF SheetCardDelegate::actionRect(const QRect &rowRect)
-{
+QRectF SheetCardDelegate::actionRect(const QRect &rowRect) {
     const QRectF card = cardRect(rowRect);
-    return QRectF(card.right() - kActionInset - kActionBox, card.top() + kActionInset, kActionBox, kActionBox);
+    return QRectF(card.right() - kActionInset - kActionBox, card.center().y() - kActionBox / 2.0,
+                  kActionBox, kActionBox);
 }
 
-QRectF SheetCardDelegate::checkRect(const QRect &rowRect)
-{
+QRectF SheetCardDelegate::checkRect(const QRect &rowRect) {
     const QRectF card = cardRect(rowRect);
     return QRectF(card.left() + 18, card.center().y() - 11, 22, 22);
 }
 
-void SheetCardDelegate::setHover(int row, bool onAction)
-{
+void SheetCardDelegate::setHover(int row, bool onAction) {
     m_hoverRow = row;
     m_hoverAction = onAction;
 }
 
-void SheetCardDelegate::setOpenMenuRow(int row)
-{
+void SheetCardDelegate::setOpenMenuRow(int row) {
     m_openMenuRow = row;
 }
 
-void SheetCardDelegate::setCurrentRow(int row)
-{
+void SheetCardDelegate::setCurrentRow(int row) {
     m_currentRow = row;
 }
 
-void SheetCardDelegate::paintInfoRow(QPainter &painter, qreal left, qreal top, qreal width, const QString &icon,
-                                     const QColor &tint, const QString &label, const QString &value) const
-{
+void SheetCardDelegate::paintInfoRow(QPainter &painter, qreal left, qreal top, qreal width,
+                                     const QString &icon, const QColor &tint, const QString &label,
+                                     const QString &value) const {
     const Theme &theme = currentTheme();
     const qreal dpr = painter.device()->devicePixelRatioF();
-    painter.drawPixmap(QPointF(left, top), IconCache::pixmap(icon, static_cast<int>(kIconSize), tint, dpr));
+    painter.drawPixmap(QPointF(left, top),
+                       IconCache::pixmap(icon, static_cast<int>(kIconSize), tint, dpr));
     painter.setFont(infoFont());
     const QFontMetricsF metrics(infoFont());
     qreal x = left + kIconSize + kIconGap;
@@ -105,12 +98,14 @@ void SheetCardDelegate::paintInfoRow(QPainter &painter, qreal left, qreal top, q
     painter.drawText(line, Qt::AlignVCenter | Qt::AlignLeft, label);
     x += metrics.horizontalAdvance(label + QLatin1Char(' '));
     painter.setPen(theme.cardText);
-    const QString elided = metrics.elidedText(value, Qt::ElideRight, std::max<qreal>(0, left + width - x));
-    painter.drawText(QRectF(x, top, left + width - x, kIconSize), Qt::AlignVCenter | Qt::AlignLeft, elided);
+    const QString elided =
+        metrics.elidedText(value, Qt::ElideRight, std::max<qreal>(0, left + width - x));
+    painter.drawText(QRectF(x, top, left + width - x, kIconSize), Qt::AlignVCenter | Qt::AlignLeft,
+                     elided);
 }
 
-void SheetCardDelegate::paint(QPainter *p, const QStyleOptionViewItem &option, const QModelIndex &index) const
-{
+void SheetCardDelegate::paint(QPainter *p, const QStyleOptionViewItem &option,
+                              const QModelIndex &index) const {
     const Theme &theme = currentTheme();
     QPainter &painter = *p;
     painter.save();
@@ -119,9 +114,17 @@ void SheetCardDelegate::paint(QPainter *p, const QStyleOptionViewItem &option, c
     const QRectF card = cardRect(option.rect);
     const bool bulk = index.data(LibraryModel::BulkModeRole).toBool();
     const bool selected = bulk && index.data(LibraryModel::SelectedRole).toBool();
+    const bool cardHovered = !bulk && index.row() == m_hoverRow;
     ShadowPainter::paint(painter, card, kRadius, theme.shadowCard);
-    const QColor fill = selected ? blend(theme.cardFill, theme.cardSelectedTint, 0.12) : theme.cardFill;
-    paintCardSurface(painter, card, kRadius, fill, theme.cardTopEdge, theme.cardTopEdgeHeight);
+    QColor fill = theme.cardFill;
+    if (selected) {
+        fill = blend(theme.cardFill, theme.cardSelectedTint, 0.12);
+    } else if (cardHovered) {
+        fill = blend(theme.cardFill, theme.hoverColor, 0.04);
+    }
+    const QColor border =
+        cardHovered ? blend(theme.cardTopEdge, theme.hoverColor, 0.45) : theme.cardTopEdge;
+    paintCardSurface(painter, card, kRadius, fill, border, theme.cardTopEdgeHeight);
     if (selected) {
         painter.setPen(QPen(theme.cardSelectedOutline, 2));
         painter.setBrush(Qt::NoBrush);
@@ -130,29 +133,35 @@ void SheetCardDelegate::paint(QPainter *p, const QStyleOptionViewItem &option, c
     if (bulk) {
         const QRectF check = checkRect(option.rect);
         const QColor tint = selected ? theme.cardSelectedTint : theme.cardText;
-        const QString glyph = selected ? QStringLiteral("check-square-ticked") : QStringLiteral("check-square");
-        painter.drawPixmap(QPointF(check.center().x() - 9, check.center().y() - 9),
-                           IconCache::pixmap(glyph, 18, tint, painter.device()->devicePixelRatioF()));
+        const QString glyph =
+            selected ? QStringLiteral("check-square-ticked") : QStringLiteral("check-square");
+        painter.drawPixmap(
+            QPointF(check.center().x() - 9, check.center().y() - 9),
+            IconCache::pixmap(glyph, 18, tint, painter.device()->devicePixelRatioF()));
     }
 
-    const qreal left = card.left() + (bulk ? 58 : kContentInset) + kPaddingX;
-    const qreal right = bulk ? card.right() - kPaddingX : card.right() - kActionInset - kActionBox - kPaddingX;
-    qreal top = card.top() + theme.cardTopEdgeHeight + kPaddingY;
+    const qreal left = card.left() + (bulk ? 56 : kContentInset) + kPaddingX;
+    const qreal right =
+        bulk ? card.right() - kPaddingX : card.right() - kActionInset - kActionBox - kPaddingX;
+    qreal top = card.top() + kPaddingY;
 
     const QString name = index.data(LibraryModel::NameRole).toString();
     const bool hold = index.data(LibraryModel::HoldRole).toBool();
     painter.setFont(titleFont());
     const QFontMetricsF titleMetrics(titleFont());
     const QString badgeText = tr("Hold");
-    const qreal badgeWidth = QFontMetricsF(badgeFont()).horizontalAdvance(badgeText) + kBadgePadding * 2;
+    const qreal badgeWidth =
+        QFontMetricsF(badgeFont()).horizontalAdvance(badgeText) + kBadgePadding * 2;
     const qreal titleSpace = right - left - (hold ? badgeWidth + 8 : 0);
-    const QString title = titleMetrics.elidedText(name, Qt::ElideRight, std::max<qreal>(0, titleSpace));
+    const QString title =
+        titleMetrics.elidedText(name, Qt::ElideRight, std::max<qreal>(0, titleSpace));
     const qreal titleHeight = std::max<qreal>(titleMetrics.height(), hold ? kBadgeHeight : 0);
     painter.setPen(theme.cardText);
-    painter.drawText(QRectF(left, top, titleSpace, titleHeight), Qt::AlignVCenter | Qt::AlignLeft, title);
+    painter.drawText(QRectF(left, top, titleSpace, titleHeight), Qt::AlignVCenter | Qt::AlignLeft,
+                     title);
     if (hold) {
-        const QRectF badge(left + titleMetrics.horizontalAdvance(title) + 8, top + (titleHeight - kBadgeHeight) / 2,
-                           badgeWidth, kBadgeHeight);
+        const QRectF badge(left + titleMetrics.horizontalAdvance(title) + 8,
+                           top + (titleHeight - kBadgeHeight) / 2, badgeWidth, kBadgeHeight);
         paintPill(painter, badge, theme.holdBadgeFill);
         painter.setFont(badgeFont());
         painter.setPen(theme.cardText);
@@ -160,16 +169,47 @@ void SheetCardDelegate::paint(QPainter *p, const QStyleOptionViewItem &option, c
     }
     top += titleHeight + kTitleGap;
 
+    const qreal infoWidth = std::max<qreal>(0, right - left);
+    const QFontMetricsF metaMetrics(infoFont());
+    const QString authorLabel = tr("Author:");
+    const QString authorValue = index.data(LibraryModel::AuthorRole).toString();
+    const QString transLabel = tr("Transcript by:");
+    const QString transValue = index.data(LibraryModel::TranscriberRole).toString();
+    const QString bpmLabel = tr("BPM:");
+    const QString bpmValue = index.data(LibraryModel::BpmRole).toString();
+
+    const auto naturalItemWidth = [&](const QString &label, const QString &value) {
+        return kIconSize + kIconGap +
+               metaMetrics.horizontalAdvance(label + QLatin1Char(' ') + value);
+    };
+    const qreal bpmWidth = std::min(infoWidth, naturalItemWidth(bpmLabel, bpmValue));
+    const qreal textBudget = std::max<qreal>(0, infoWidth - bpmWidth - kMetaSeparator * 2);
+    const qreal authorNatural = naturalItemWidth(authorLabel, authorValue);
+    const qreal transNatural = naturalItemWidth(transLabel, transValue);
+    qreal authorWidth = authorNatural;
+    qreal transWidth = transNatural;
+    if (authorWidth + transWidth > textBudget) {
+        const qreal half = textBudget * 0.5;
+        if (authorWidth <= half) {
+            transWidth = std::max<qreal>(0, textBudget - authorWidth);
+        } else if (transWidth <= half) {
+            authorWidth = std::max<qreal>(0, textBudget - transWidth);
+        } else {
+            authorWidth = half;
+            transWidth = textBudget - half;
+        }
+    }
+
     painter.setOpacity(0.95);
-    const qreal infoWidth = card.right() - kPaddingX - left;
-    paintInfoRow(painter, left, top, infoWidth, QStringLiteral("person"), theme.authorIcon, tr("Author:"),
-                 index.data(LibraryModel::AuthorRole).toString());
-    top += kIconSize + kRowGap;
-    paintInfoRow(painter, left, top, infoWidth, QStringLiteral("edit-note"), theme.transcriberIcon,
-                 tr("Transcript by:"), index.data(LibraryModel::TranscriberRole).toString());
-    top += kIconSize + kRowGap;
-    paintInfoRow(painter, left, top, infoWidth, QStringLiteral("metronome"), theme.bpmIcon, tr("BPM:"),
-                 index.data(LibraryModel::BpmRole).toString());
+    qreal cursor = left;
+    paintInfoRow(painter, cursor, top, authorWidth, QStringLiteral("person"), theme.authorIcon,
+                 authorLabel, authorValue);
+    cursor += authorWidth + kMetaSeparator;
+    paintInfoRow(painter, cursor, top, transWidth, QStringLiteral("edit-note"),
+                 theme.transcriberIcon, transLabel, transValue);
+    cursor += transWidth + kMetaSeparator;
+    paintInfoRow(painter, cursor, top, std::max<qreal>(0, left + infoWidth - cursor),
+                 QStringLiteral("metronome"), theme.bpmIcon, bpmLabel, bpmValue);
     painter.setOpacity(1.0);
 
     if (bulk) {
@@ -188,9 +228,11 @@ void SheetCardDelegate::paint(QPainter *p, const QStyleOptionViewItem &option, c
         glyph = theme.actionHoverGlyph;
     }
     const qreal glyphSize = open ? 16 : kActionGlyph;
-    painter.drawPixmap(QPointF(action.center().x() - glyphSize / 2, action.center().y() - glyphSize / 2),
-                       IconCache::pixmap(open ? QStringLiteral("x") : QStringLiteral("three-dots-vertical"),
-                                         static_cast<int>(glyphSize), glyph, painter.device()->devicePixelRatioF()));
+    painter.drawPixmap(
+        QPointF(action.center().x() - glyphSize / 2, action.center().y() - glyphSize / 2),
+        IconCache::pixmap(open ? QStringLiteral("x") : QStringLiteral("three-dots-vertical"),
+                          static_cast<int>(glyphSize), glyph,
+                          painter.device()->devicePixelRatioF()));
 
     if (option.state & QStyle::State_HasFocus) {
         painter.setPen(QPen(withAlpha(theme.hoverColor, 0.6), 1, Qt::DotLine));

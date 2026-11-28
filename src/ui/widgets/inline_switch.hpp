@@ -14,6 +14,7 @@ public:
 
     QSize sizeHint() const override;
     void setCheckedSilently(bool checked);
+    qreal position() const { return m_position; }
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -25,6 +26,7 @@ private:
 
     QVariantAnimation *m_animation;
     qreal m_position = 0;
+    bool m_userToggling = false;
 };
 
 }  // namespace sky

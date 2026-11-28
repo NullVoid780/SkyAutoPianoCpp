@@ -18,7 +18,7 @@ public:
     explicit LoopButton(QWidget *parent = nullptr);
 
     void setMode(LoopMode mode);
-    QSize sizeHint() const override { return QSize(50, 16); }
+    QSize sizeHint() const override;
 
 signals:
     void clicked();
@@ -29,6 +29,9 @@ protected:
     void keyPressEvent(QKeyEvent *event) override;
 
 private:
+    QString labelText(LoopMode mode) const;
+    void refreshTooltip();
+
     LoopMode m_mode = LoopMode::Off;
     HoverTracker *m_hover;
 };

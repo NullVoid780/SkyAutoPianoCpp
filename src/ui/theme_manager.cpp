@@ -7,6 +7,7 @@
 #include <QWidget>
 
 #include "platform/window_attributes.hpp"
+#include "ui/animation/theme_transition.hpp"
 
 namespace sky {
 
@@ -57,16 +58,21 @@ void ThemeManager::apply(AppTheme kind) {
     apply(Theme::forKind(kind));
 }
 
-void ThemeManager::apply(const Theme &theme) {
+void ThemeManager::apply(const Theme &theme, bool animated) {
     if (m_template.isEmpty()) {
         QFile file(QStringLiteral(":/styles/app.qss"));
         if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
             m_template = QString::fromUtf8(file.readAll());
         }
     }
+    QString sheet = renderStyleSheet(m_template, theme);
+    const bool sheetChanged = (sheet != m_renderedSheet);
+    std::vector<ThemeTransitionFrame> transitionFrames;
+    if (animated && !m_renderedSheet.isEmpty() && sheetChanged) {
+        transitionFrames = captureThemeTransition();
+    }
     m_theme = theme;
-    QString sheet = renderStyleSheet(m_template, m_theme);
-    if (sheet == m_renderedSheet) {
+    if (!sheetChanged) {
         if (qobject_cast<QApplication *>(QCoreApplication::instance())) {
             for (QWidget *widget : QApplication::topLevelWidgets()) {
                 widget->update();
@@ -85,6 +91,9 @@ void ThemeManager::apply(const Theme &theme) {
         }
     }
     emit themeChanged(m_theme.kind);
+    if (!transitionFrames.empty()) {
+        playThemeTransition(std::move(transitionFrames), m_theme.hoverColor);
+    }
 }
 
 void applyThemeTitleBar(QWidget *window) {

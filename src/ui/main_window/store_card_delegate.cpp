@@ -16,87 +16,82 @@ namespace sky {
 namespace {
 
 constexpr qreal kSideInset = 20;
-constexpr qreal kTopInset = 8;
-constexpr qreal kBottomGap = 2;
-constexpr qreal kRadius = 16;
-constexpr qreal kPadY = 18;
+constexpr qreal kTopInset = 5;
+constexpr qreal kBottomGap = 3;
+constexpr qreal kRadius = 14;
+constexpr qreal kPadY = 12;
 constexpr qreal kPadX = 16;
-constexpr qreal kColumnGap = 16;
-constexpr qreal kItemGap = 10;
-constexpr qreal kBadgeGap = 8;
-constexpr qreal kBadgePadY = 4;
-constexpr qreal kBadgePadX = 8;
-constexpr qreal kButtonHeight = 30;
+constexpr qreal kColumnGap = 14;
+constexpr qreal kItemGap = 6;
+constexpr qreal kBadgeGap = 6;
+constexpr qreal kBadgePadY = 3;
+constexpr qreal kBadgePadX = 7;
+constexpr qreal kButtonHeight = 28;
 constexpr qreal kButtonPadX = 10;
-constexpr qreal kButtonIcon = 14;
+constexpr qreal kButtonIcon = 13;
 constexpr qreal kButtonIconGap = 5;
-constexpr qreal kButtonGap = 8;
+constexpr qreal kButtonGap = 6;
 constexpr qreal kButtonRadius = 8;
 
-QFont titleFont()
-{
-    return FontLoader::font(20, QFont::Bold);
+QFont titleFont() {
+    return FontLoader::font(16, QFont::Bold);
 }
 
-QFont bodyFont()
-{
-    return FontLoader::font(13, QFont::Normal);
+QFont bodyFont() {
+    return FontLoader::font(12, QFont::Normal);
 }
 
-QFont badgeFont()
-{
-    return FontLoader::font(12, QFont::DemiBold);
+QFont badgeFont() {
+    return FontLoader::font(11, QFont::DemiBold);
 }
 
-QFont buttonFont(bool play)
-{
+QFont buttonFont(bool play) {
     return FontLoader::font(12, play ? QFont::DemiBold : QFont::Normal);
 }
 
-qreal buttonWidth(const QString &label, bool play)
-{
-    return kButtonPadX * 2 + kButtonIcon + kButtonIconGap + QFontMetricsF(buttonFont(play)).horizontalAdvance(label) + 2;
+qreal buttonWidth(const QString &label, bool play) {
+    return kButtonPadX * 2 + kButtonIcon + kButtonIconGap +
+           QFontMetricsF(buttonFont(play)).horizontalAdvance(label) + 2;
 }
 
-qreal wrappedHeight(const QFont &font, qreal width, const QString &text)
-{
-    return QFontMetricsF(font).boundingRect(QRectF(0, 0, width, 1e6), Qt::TextWordWrap, text).height();
+qreal wrappedHeight(const QFont &font, qreal width, const QString &text) {
+    return QFontMetricsF(font)
+        .boundingRect(QRectF(0, 0, width, 1e6), Qt::TextWordWrap, text)
+        .height();
 }
 
 }  // namespace
 
 StoreCardDelegate::StoreCardDelegate(QObject *parent) : QStyledItemDelegate(parent) {}
 
-void StoreCardDelegate::setViewWidth(int width)
-{
+void StoreCardDelegate::setViewWidth(int width) {
     m_viewWidth = width;
 }
 
-void StoreCardDelegate::setHover(int row, Button button)
-{
+void StoreCardDelegate::setHover(int row, Button button) {
     m_hoverRow = row;
     m_hoverButton = button;
 }
 
-void StoreCardDelegate::setPressed(int row, Button button)
-{
+void StoreCardDelegate::setPressed(int row, Button button) {
     m_pressedRow = row;
     m_pressedButton = button;
 }
 
-StoreCardDelegate::Layout StoreCardDelegate::layoutFor(const QRect &rowRect, const QModelIndex &index) const
-{
-    const Theme &theme = currentTheme();
+StoreCardDelegate::Layout StoreCardDelegate::layoutFor(const QRect &rowRect,
+                                                       const QModelIndex &index) const {
     Layout layout;
     const qreal width = (rowRect.width() > 0 ? rowRect.width() : m_viewWidth) - kSideInset * 2;
     const QString playLabel = index.data(PlayLabelRole).toString();
     const QString saveLabel = index.data(SaveLabelRole).toString();
-    const qreal actionsWidth = std::max(buttonWidth(playLabel, true), buttonWidth(saveLabel, false));
+    const qreal actionsWidth =
+        std::max(buttonWidth(playLabel, true), buttonWidth(saveLabel, false));
     const qreal left = rowRect.left() + kSideInset + kPadX;
     const qreal mainWidth = std::max<qreal>(80, width - kPadX * 2 - actionsWidth - kColumnGap);
-    qreal y = rowRect.top() + kTopInset + theme.cardTopEdgeHeight + kPadY;
+    qreal y = rowRect.top() + kTopInset + kPadY;
 
-    const qreal titleHeight = wrappedHeight(titleFont(), mainWidth, index.data(TitleRole).toString());
+    const qreal titleHeight =
+        wrappedHeight(titleFont(), mainWidth, index.data(TitleRole).toString());
     layout.title = QRectF(left, y, mainWidth, titleHeight);
     y += titleHeight + kItemGap;
     const qreal metaHeight = wrappedHeight(bodyFont(), mainWidth, index.data(MetaRole).toString());
@@ -125,24 +120,27 @@ StoreCardDelegate::Layout StoreCardDelegate::layoutFor(const QRect &rowRect, con
     }
 
     const qreal actionsLeft = rowRect.left() + kSideInset + width - kPadX - actionsWidth;
-    const qreal actionsTop = rowRect.top() + kTopInset + theme.cardTopEdgeHeight + kPadY;
+    const qreal actionsTop = rowRect.top() + kTopInset + kPadY;
     layout.play = QRectF(actionsLeft, actionsTop, actionsWidth, kButtonHeight);
-    layout.save = QRectF(actionsLeft, actionsTop + kButtonHeight + kButtonGap, actionsWidth, kButtonHeight);
+    layout.save =
+        QRectF(actionsLeft, actionsTop + kButtonHeight + kButtonGap, actionsWidth, kButtonHeight);
 
     const qreal bottom = std::max(y, layout.save.bottom()) + kPadY;
-    layout.card = QRectF(rowRect.left() + kSideInset, rowRect.top() + kTopInset, width, bottom - (rowRect.top() + kTopInset));
+    layout.card = QRectF(rowRect.left() + kSideInset, rowRect.top() + kTopInset, width,
+                         bottom - (rowRect.top() + kTopInset));
     return layout;
 }
 
-QSize StoreCardDelegate::sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const
-{
+QSize StoreCardDelegate::sizeHint(const QStyleOptionViewItem &option,
+                                  const QModelIndex &index) const {
     const QRect probe(0, 0, option.rect.width() > 0 ? option.rect.width() : m_viewWidth, 0);
     const Layout layout = layoutFor(probe, index);
     return QSize(probe.width(), qCeil(layout.card.bottom() + kBottomGap));
 }
 
-StoreCardDelegate::Button StoreCardDelegate::buttonAt(const QRect &rowRect, const QModelIndex &index, const QPointF &point) const
-{
+StoreCardDelegate::Button StoreCardDelegate::buttonAt(const QRect &rowRect,
+                                                      const QModelIndex &index,
+                                                      const QPointF &point) const {
     const Layout layout = layoutFor(rowRect, index);
     if (layout.play.contains(point)) {
         return Button::Play;
@@ -153,9 +151,9 @@ StoreCardDelegate::Button StoreCardDelegate::buttonAt(const QRect &rowRect, cons
     return Button::None;
 }
 
-void StoreCardDelegate::paintButton(QPainter &painter, const QRectF &rect, const QString &icon, const QString &label,
-                                    bool play, bool enabled, bool hovered, bool pressed) const
-{
+void StoreCardDelegate::paintButton(QPainter &painter, const QRectF &rect, const QString &icon,
+                                    const QString &label, bool play, bool enabled, bool hovered,
+                                    bool pressed) const {
     const Theme &theme = currentTheme();
     const QPainterPath path = roundedPath(rect.adjusted(0.5, 0.5, -0.5, -0.5), kButtonRadius);
     QColor border;
@@ -176,7 +174,8 @@ void StoreCardDelegate::paintButton(QPainter &painter, const QRectF &rect, const
         }
     } else {
         fill = enabled ? theme.cardFill : theme.neutralFillDisabled;
-        border = enabled ? (hovered ? theme.hoverColor : theme.neutralBorder) : theme.neutralBorderDisabled;
+        border = enabled ? (hovered ? theme.hoverColor : theme.neutralBorder)
+                         : theme.neutralBorderDisabled;
         text = enabled && hovered ? theme.hoverColor : theme.cardText;
     }
     painter.save();
@@ -191,49 +190,58 @@ void StoreCardDelegate::paintButton(QPainter &painter, const QRectF &rect, const
     const qreal contentWidth = kButtonIcon + kButtonIconGap + textWidth;
     const qreal x = rect.center().x() - contentWidth / 2;
     painter.drawPixmap(QPointF(x, rect.center().y() - kButtonIcon / 2),
-                       IconCache::pixmap(icon, static_cast<int>(kButtonIcon), text, painter.device()->devicePixelRatioF()));
+                       IconCache::pixmap(icon, static_cast<int>(kButtonIcon), text,
+                                         painter.device()->devicePixelRatioF()));
     painter.setFont(font);
     painter.setPen(text);
-    painter.drawText(QRectF(x + kButtonIcon + kButtonIconGap, rect.top(), textWidth + 1, rect.height()),
-                     Qt::AlignVCenter | Qt::AlignLeft, label);
+    painter.drawText(
+        QRectF(x + kButtonIcon + kButtonIconGap, rect.top(), textWidth + 1, rect.height()),
+        Qt::AlignVCenter | Qt::AlignLeft, label);
     painter.restore();
 }
 
-void StoreCardDelegate::paint(QPainter *p, const QStyleOptionViewItem &option, const QModelIndex &index) const
-{
+void StoreCardDelegate::paint(QPainter *p, const QStyleOptionViewItem &option,
+                              const QModelIndex &index) const {
     const Theme &theme = currentTheme();
     QPainter &painter = *p;
     painter.save();
     preparePainter(painter);
     const Layout layout = layoutFor(option.rect, index);
     ShadowPainter::paint(painter, layout.card, kRadius, theme.shadowCard);
-    paintCardSurface(painter, layout.card, kRadius, theme.cardFill, theme.cardTopEdge, theme.cardTopEdgeHeight);
+    paintCardSurface(painter, layout.card, kRadius, theme.cardFill, theme.cardTopEdge,
+                     theme.cardTopEdgeHeight);
 
     painter.setPen(theme.cardText);
     painter.setFont(titleFont());
-    painter.drawText(layout.title, Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop, index.data(TitleRole).toString());
+    painter.drawText(layout.title, Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop,
+                     index.data(TitleRole).toString());
     painter.setFont(bodyFont());
     painter.setOpacity(0.8);
-    painter.drawText(layout.meta, Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop, index.data(MetaRole).toString());
+    painter.drawText(layout.meta, Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop,
+                     index.data(MetaRole).toString());
     if (!layout.status.isEmpty()) {
-        painter.drawText(layout.status, Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop, index.data(StatusRole).toString());
+        painter.drawText(layout.status, Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop,
+                         index.data(StatusRole).toString());
     }
     painter.setOpacity(1.0);
 
     painter.setFont(badgeFont());
     const QStringList badges = index.data(BadgesRole).toStringList();
-    for (std::size_t i = 0; i < layout.badges.size() && i < static_cast<std::size_t>(badges.size()); ++i) {
+    for (std::size_t i = 0; i < layout.badges.size() && i < static_cast<std::size_t>(badges.size());
+         ++i) {
         paintPill(painter, layout.badges[i], theme.storeBadgeFill);
         painter.setPen(theme.storeBadgeText);
         painter.drawText(layout.badges[i], Qt::AlignCenter, badges[static_cast<qsizetype>(i)]);
     }
 
     const int row = index.row();
-    paintButton(painter, layout.play, QStringLiteral("play-fill"), index.data(PlayLabelRole).toString(), true,
-                index.data(CanPlayRole).toBool(), row == m_hoverRow && m_hoverButton == Button::Play,
+    paintButton(painter, layout.play, QStringLiteral("play-fill"),
+                index.data(PlayLabelRole).toString(), true, index.data(CanPlayRole).toBool(),
+                row == m_hoverRow && m_hoverButton == Button::Play,
                 row == m_pressedRow && m_pressedButton == Button::Play);
-    paintButton(painter, layout.save, QStringLiteral("music-note-list"), index.data(SaveLabelRole).toString(), false,
-                index.data(CanSaveRole).toBool(), row == m_hoverRow && m_hoverButton == Button::Save,
+    paintButton(painter, layout.save, QStringLiteral("music-note-list"),
+                index.data(SaveLabelRole).toString(), false, index.data(CanSaveRole).toBool(),
+                row == m_hoverRow && m_hoverButton == Button::Save,
                 row == m_pressedRow && m_pressedButton == Button::Save);
     painter.restore();
 }

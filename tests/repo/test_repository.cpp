@@ -169,7 +169,7 @@ TEST_CASE("source includes respect the layered architecture boundaries") {
                     violations.push_back(loc);
                 }
             } else if (startsWith(rel, "ui/core/") || startsWith(rel, "ui/render/") ||
-                       startsWith(rel, "ui/widgets/")) {
+                       startsWith(rel, "ui/widgets/") || startsWith(rel, "ui/animation/")) {
                 if (startsWith(inc, "app/") || startsWith(inc, "services/") ||
                     startsWith(inc, "crash/") || startsWith(inc, "ui/controllers/") ||
                     startsWith(inc, "ui/main_window/") || startsWith(inc, "ui/settings_window/") ||

@@ -8,6 +8,8 @@
 
 #include "ui/core/easing.hpp"
 
+class QVariantAnimation;
+
 namespace sky {
 
 class HoverTracker;
@@ -26,10 +28,13 @@ class IconButton final : public QAbstractButton {
     Q_OBJECT
 
 public:
-    IconButton(const QString &iconId, int iconSize, QSize boxSize, IconButtonStyle style, QWidget *parent = nullptr);
+    IconButton(const QString &iconId, int iconSize, QSize boxSize, IconButtonStyle style,
+               QWidget *parent = nullptr);
 
     void setIconId(const QString &iconId);
     const QString &iconId() const { return m_iconId; }
+    void setSpinning(bool spinning);
+    bool isSpinning() const { return m_spinning; }
     QSize sizeHint() const override { return m_boxSize; }
 
 protected:
@@ -39,11 +44,14 @@ protected:
 
 private:
     bool m_keyboardFocus = false;
+    bool m_spinning = false;
     QString m_iconId;
     int m_iconSize;
     QSize m_boxSize;
     IconButtonStyle m_style;
     HoverTracker *m_hover;
+    QVariantAnimation *m_spin = nullptr;
+    qreal m_spinAngle = 0.0;
 };
 
 }  // namespace sky

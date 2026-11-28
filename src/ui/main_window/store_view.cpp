@@ -12,14 +12,16 @@
 
 #include <cmath>
 
-#include "core/translator.hpp"
-#include "ui/controllers/player_controller.hpp"
 #include "core/string_utils.hpp"
+#include "core/translator.hpp"
 #include "services/library/library_service.hpp"
 #include "services/store/store_service.hpp"
+#include "ui/controllers/player_controller.hpp"
+#include "ui/core/easing.hpp"
 #include "ui/main_window/store_card_delegate.hpp"
 #include "ui/main_window/store_pagination.hpp"
 #include "ui/theme_manager.hpp"
+#include "ui/widgets/icon_button.hpp"
 #include "ui/widgets/state_card.hpp"
 
 namespace sky {
@@ -29,10 +31,10 @@ namespace {
 constexpr int kLimit = 20;
 constexpr int kDebounceMs = 300;
 constexpr int kSidePadding = 20;
-constexpr int kBannerPadY = 6;
+constexpr int kBannerPadY = 4;
+constexpr int kRefreshSize = 30;
 
-QString metaLine(const StoreItem &item)
-{
+QString metaLine(const StoreItem &item) {
     QStringList parts;
     if (item.author != "Unknown") {
         parts << toQString(item.author);
@@ -46,8 +48,7 @@ QString metaLine(const StoreItem &item)
     return parts.isEmpty() ? tr("Unknown") : parts.join(QStringLiteral(" · "));
 }
 
-QStringList badgesFor(const StoreItem &item)
-{
+QStringList badgesFor(const StoreItem &item) {
     QStringList badges;
     badges << (item.difficulty.empty() ? tr("Unknown") : toQString(item.difficulty));
     badges << (item.bpm ? tr("%1 BPM").arg(item.bpm) : tr("Unknown BPM"));
@@ -66,37 +67,35 @@ QStringList badgesFor(const StoreItem &item)
 
 }  // namespace
 
-StoreView::StoreView(StoreService &store, LibraryService &library, PlayerController &player, QWidget *parent)
-    : QWidget(parent),
-      m_store(store),
-      m_library(library),
-      m_player(player),
-      m_model(new QStandardItemModel(this)),
-      m_delegate(new StoreCardDelegate(this)),
-      m_list(new QListView(this)),
-      m_state(new StateCard(this)),
+StoreView::StoreView(StoreService &store, LibraryService &library, PlayerController &player,
+                     QWidget *parent)
+    : QWidget(parent), m_store(store), m_library(library), m_player(player),
+      m_model(new QStandardItemModel(this)), m_delegate(new StoreCardDelegate(this)),
+      m_list(new QListView(this)), m_state(new StateCard(this)),
       m_retry(new QPushButton(tr("Retry"), this)),
-      m_pagination(new StorePagination(this)),
-      m_debounce(new QTimer(this))
-{
-    auto *title = new QLabel(tr("Sky Sheet Store"), this);
-    title->setObjectName(QStringLiteral("LibraryHeading"));
+      m_refresh(new IconButton(
+          QStringLiteral("arrow-clockwise"), 15, QSize(kRefreshSize, kRefreshSize),
+          IconButtonStyle{[] { return currentTheme().searchIcon; },
+                          [] { return currentTheme().hoverColor; },
+                          [] { return currentTheme().searchBg; },
+                          [] { return currentTheme().neutralBorder; }, 8, 0, kHoverFastMs},
+          this)),
+      m_pagination(new StorePagination(this)), m_debounce(new QTimer(this)) {
+    setAccessibleName(tr("Sky Sheet Store"));
     auto *subtitle = new QLabel(tr("Browse community sheets from skysheet.store"), this);
     subtitle->setObjectName(QStringLiteral("StoreSubtitle"));
-    auto *refresh = new QPushButton(tr("Refresh"), this);
-    refresh->setObjectName(QStringLiteral("NeutralButton"));
-    refresh->setCursor(Qt::PointingHandCursor);
+    subtitle->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    m_refresh->setToolTip(tr("Refresh"));
+    m_refresh->setAccessibleName(tr("Refresh"));
     m_retry->setObjectName(QStringLiteral("NeutralButton"));
     m_retry->setCursor(Qt::PointingHandCursor);
 
-    auto *copy = new QVBoxLayout();
-    copy->setSpacing(4);
-    copy->addWidget(title);
-    copy->addWidget(subtitle);
     auto *banner = new QHBoxLayout();
     banner->setContentsMargins(kSidePadding, kBannerPadY, kSidePadding, kBannerPadY);
-    banner->addLayout(copy, 1);
-    banner->addWidget(refresh, 0, Qt::AlignVCenter);
+    banner->setSpacing(10);
+    banner->addWidget(subtitle, 1);
+    banner->addWidget(m_pagination, 0, Qt::AlignVCenter);
+    banner->addWidget(m_refresh, 0, Qt::AlignVCenter);
 
     m_list->setObjectName(QStringLiteral("LibraryList"));
     m_list->setModel(m_model);
@@ -121,13 +120,16 @@ StoreView::StoreView(StoreService &store, LibraryService &library, PlayerControl
     column->addWidget(m_state);
     column->addLayout(retryRow);
     column->addWidget(m_list, 1);
-    column->addWidget(m_pagination);
     column->addStretch(0);
 
     m_debounce->setSingleShot(true);
     m_debounce->setInterval(kDebounceMs);
     connect(m_debounce, &QTimer::timeout, this, [this] { fetch(1, false); });
-    connect(refresh, &QPushButton::clicked, this, [this] { fetch(1, true); });
+    connect(m_refresh, &QAbstractButton::clicked, this, [this] {
+        if (!m_loading && !m_loadingPage) {
+            fetch(1, true);
+        }
+    });
     connect(m_retry, &QPushButton::clicked, this, [this] { fetch(1, true); });
     connect(m_pagination, &StorePagination::pageRequested, this, [this](int page) {
         if (page >= 1 && page <= totalPages() && page != m_page) {
@@ -141,15 +143,13 @@ StoreView::StoreView(StoreService &store, LibraryService &library, PlayerControl
     render();
 }
 
-void StoreView::activate()
-{
+void StoreView::activate() {
     if (!m_hasLoaded && !m_loading) {
         fetch(1, false);
     }
 }
 
-void StoreView::setQuery(const QString &query)
-{
+void StoreView::setQuery(const QString &query) {
     const QString trimmed = query.trimmed();
     if (trimmed == m_query && m_hasLoaded) {
         return;
@@ -158,13 +158,11 @@ void StoreView::setQuery(const QString &query)
     m_debounce->start();
 }
 
-int StoreView::totalPages() const
-{
+int StoreView::totalPages() const {
     return std::max(1, static_cast<int>(std::ceil(static_cast<double>(m_total) / kLimit)));
 }
 
-const StoreItem *StoreView::itemById(const std::string &id) const
-{
+const StoreItem *StoreView::itemById(const std::string &id) const {
     for (const StoreItem &item : m_items) {
         if (item.id == id) {
             return &item;
@@ -173,8 +171,7 @@ const StoreItem *StoreView::itemById(const std::string &id) const
     return nullptr;
 }
 
-void StoreView::fetch(int page, bool refresh)
-{
+void StoreView::fetch(int page, bool refresh) {
     const int safePage = page > 0 ? page : 1;
     const bool initial = safePage == 1;
     if (initial) {
@@ -198,7 +195,8 @@ void StoreView::fetch(int page, bool refresh)
     request.offset = static_cast<std::int64_t>(safePage - 1) * kLimit;
     request.refresh = refresh;
     QPointer<StoreView> self(this);
-    m_store.listSheets(request, [self, generation, query, safePage, initial](Result<StorePage> result) {
+    m_store.listSheets(request, [self, generation, query, safePage,
+                                 initial](Result<StorePage> result) {
         if (!self || generation != self->m_generation || query != self->m_query) {
             return;
         }
@@ -210,8 +208,9 @@ void StoreView::fetch(int page, bool refresh)
         } else if (initial) {
             self->m_error = toQString(result.error().userMessage);
         } else {
-            const std::string message = result.error().userMessage.empty() ? trUtf8("Unable to load this page. Please try again.")
-                                                                             : result.error().userMessage;
+            const std::string message = result.error().userMessage.empty()
+                                            ? trUtf8("Unable to load this page. Please try again.")
+                                            : result.error().userMessage;
             emit self->toastRequested(Toast{ToastType::Error, {}, message, kDefaultToastMs});
         }
         if (initial) {
@@ -225,8 +224,7 @@ void StoreView::fetch(int page, bool refresh)
     });
 }
 
-void StoreView::render()
-{
+void StoreView::render() {
     const bool empty = m_items.empty();
     if (m_loading && empty) {
         m_state->setContent(tr("Loading sheets..."), {});
@@ -248,7 +246,8 @@ void StoreView::render()
         row->setEditable(false);
         row->setData(toQString(item.title), StoreCardDelegate::TitleRole);
         row->setData(metaLine(item), StoreCardDelegate::MetaRole);
-        row->setData(QStringLiteral("%1. %2").arg(toQString(item.title), metaLine(item)), Qt::AccessibleTextRole);
+        row->setData(QStringLiteral("%1. %2").arg(toQString(item.title), metaLine(item)),
+                     Qt::AccessibleTextRole);
         row->setData(badgesFor(item), StoreCardDelegate::BadgesRole);
         row->setData(toQString(availability.message), StoreCardDelegate::StatusRole);
         row->setData(availability.canPlay && !playing, StoreCardDelegate::CanPlayRole);
@@ -258,11 +257,13 @@ void StoreView::render()
         row->setData(toQString(item.id), StoreCardDelegate::IdRole);
         m_model->appendRow(row);
     }
-    m_pagination->setPages(m_page, empty ? 1 : totalPages(), m_loadingPage);
+    const bool busy = m_loading || m_loadingPage;
+    m_refresh->setSpinning(busy);
+    m_pagination->setPages(m_page, empty ? 1 : totalPages(), busy);
 }
 
-void StoreView::prepare(const StoreItem &item, std::function<void(Result<PreparedStoreSheet>)> done)
-{
+void StoreView::prepare(const StoreItem &item,
+                        std::function<void(Result<PreparedStoreSheet>)> done) {
     if (const auto cached = m_prepared.find(item.id); cached != m_prepared.end()) {
         done(cached->second);
         return;
@@ -286,16 +287,18 @@ void StoreView::prepare(const StoreItem &item, std::function<void(Result<Prepare
                            });
 }
 
-void StoreView::play(const std::string &id)
-{
+void StoreView::play(const std::string &id) {
     const StoreItem *item = itemById(id);
     if (!item) {
         return;
     }
     const StoreAvailability availability = storeAvailability(*item);
     if (!availability.canPlay) {
-        emit toastRequested(Toast{ToastType::Error, {},
-                                  availability.message.empty() ? trUtf8("This sheet is not available for playback.") : availability.message,
+        emit toastRequested(Toast{ToastType::Error,
+                                  {},
+                                  availability.message.empty()
+                                      ? trUtf8("This sheet is not available for playback.")
+                                      : availability.message,
                                   kDefaultToastMs});
         return;
     }
@@ -312,13 +315,15 @@ void StoreView::play(const std::string &id)
                 self->m_player.togglePlay();
             }
             const OrderedJson &sheet = prepared.value().normalizedSheet;
-            self->m_player.setRemoteTarget(sheet.value("name", std::string()), prepared.value().keyMap,
-                                           prepared.value().playbackNotes);
+            self->m_player.setRemoteTarget(sheet.value("name", std::string()),
+                                           prepared.value().keyMap, prepared.value().playbackNotes);
             self->m_player.togglePlay();
-            self->m_store.recordPlayerStart(snapshot.id, snapshot.sourceType.empty() ? "user" : snapshot.sourceType);
+            self->m_store.recordPlayerStart(
+                snapshot.id, snapshot.sourceType.empty() ? "user" : snapshot.sourceType);
         } else {
-            const std::string message = prepared.error().userMessage.empty() ? trUtf8("Unable to load this sheet. Please try again.")
-                                                                               : prepared.error().userMessage;
+            const std::string message = prepared.error().userMessage.empty()
+                                            ? trUtf8("Unable to load this sheet. Please try again.")
+                                            : prepared.error().userMessage;
             emit self->toastRequested(Toast{ToastType::Error, {}, message, kDefaultToastMs});
         }
         self->m_playingId.clear();
@@ -326,16 +331,18 @@ void StoreView::play(const std::string &id)
     });
 }
 
-void StoreView::save(const std::string &id)
-{
+void StoreView::save(const std::string &id) {
     const StoreItem *item = itemById(id);
     if (!item) {
         return;
     }
     const StoreAvailability availability = storeAvailability(*item);
     if (!availability.canSave) {
-        emit toastRequested(Toast{ToastType::Error, {},
-                                  availability.message.empty() ? trUtf8("This sheet cannot be saved.") : availability.message,
+        emit toastRequested(Toast{ToastType::Error,
+                                  {},
+                                  availability.message.empty()
+                                      ? trUtf8("This sheet cannot be saved.")
+                                      : availability.message,
                                   kDefaultToastMs});
         return;
     }
@@ -354,49 +361,54 @@ void StoreView::save(const std::string &id)
             }
         };
         if (!prepared) {
-            const std::string message = prepared.error().userMessage.empty() ? trUtf8("Unable to load this sheet. Please try again.")
-                                                                               : prepared.error().userMessage;
+            const std::string message = prepared.error().userMessage.empty()
+                                            ? trUtf8("Unable to load this sheet. Please try again.")
+                                            : prepared.error().userMessage;
             emit self->toastRequested(Toast{ToastType::Error, {}, message, kDefaultToastMs});
             finish();
             return;
         }
         const StoreSource source{"sky-sheet-store", snapshot.id, snapshot.sourceUrl};
-        self->m_library.importStoreSheet(prepared.value().normalizedSheet, source, [self, snapshot, finish](Result<void> saved) {
-            if (!self) {
-                return;
-            }
-            if (saved) {
-                emit self->toastRequested(Toast{ToastType::Success, {}, trUtf8("Saved to Library."), kDefaultToastMs});
-                self->m_store.recordDownload(snapshot.id, snapshot.sourceType.empty() ? "user" : snapshot.sourceType);
-            } else {
-                emit self->toastRequested(Toast{ToastType::Error, {}, saved.error().userMessage, kDefaultToastMs});
-            }
-            finish();
-        });
+        self->m_library.importStoreSheet(
+            prepared.value().normalizedSheet, source, [self, snapshot, finish](Result<void> saved) {
+                if (!self) {
+                    return;
+                }
+                if (saved) {
+                    emit self->toastRequested(Toast{
+                        ToastType::Success, {}, trUtf8("Saved to Library."), kDefaultToastMs});
+                    self->m_store.recordDownload(
+                        snapshot.id, snapshot.sourceType.empty() ? "user" : snapshot.sourceType);
+                } else {
+                    emit self->toastRequested(
+                        Toast{ToastType::Error, {}, saved.error().userMessage, kDefaultToastMs});
+                }
+                finish();
+            });
     });
 }
 
-void StoreView::resizeEvent(QResizeEvent *event)
-{
+void StoreView::resizeEvent(QResizeEvent *event) {
     QWidget::resizeEvent(event);
     m_delegate->setViewWidth(m_list->viewport()->width());
 }
 
-bool StoreView::eventFilter(QObject *watched, QEvent *event)
-{
+bool StoreView::eventFilter(QObject *watched, QEvent *event) {
     if (watched != m_list->viewport()) {
         return false;
     }
     const auto locate = [this](const QPointF &point, QModelIndex &index) {
         index = m_list->indexAt(point.toPoint());
-        return index.isValid() ? m_delegate->buttonAt(m_list->visualRect(index), index, point) : StoreCardDelegate::Button::None;
+        return index.isValid() ? m_delegate->buttonAt(m_list->visualRect(index), index, point)
+                               : StoreCardDelegate::Button::None;
     };
     switch (event->type()) {
     case QEvent::MouseMove: {
         QModelIndex index;
         const auto button = locate(static_cast<QMouseEvent *>(event)->position(), index);
         m_delegate->setHover(index.row(), button);
-        m_list->viewport()->setCursor(button != StoreCardDelegate::Button::None ? Qt::PointingHandCursor : Qt::ArrowCursor);
+        m_list->viewport()->setCursor(
+            button != StoreCardDelegate::Button::None ? Qt::PointingHandCursor : Qt::ArrowCursor);
         m_list->viewport()->update();
         break;
     }
@@ -420,11 +432,13 @@ bool StoreView::eventFilter(QObject *watched, QEvent *event)
             break;
         }
         const std::string id = fromQString(index.data(StoreCardDelegate::IdRole).toString());
-        if (button == StoreCardDelegate::Button::Play && index.data(StoreCardDelegate::CanPlayRole).toBool()) {
+        if (button == StoreCardDelegate::Button::Play &&
+            index.data(StoreCardDelegate::CanPlayRole).toBool()) {
             play(id);
             return true;
         }
-        if (button == StoreCardDelegate::Button::Save && index.data(StoreCardDelegate::CanSaveRole).toBool()) {
+        if (button == StoreCardDelegate::Button::Save &&
+            index.data(StoreCardDelegate::CanSaveRole).toBool()) {
             save(id);
             return true;
         }

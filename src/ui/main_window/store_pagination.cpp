@@ -1,33 +1,27 @@
 #include "ui/main_window/store_pagination.hpp"
 
-#include "core/translator.hpp"
-
 #include <QHBoxLayout>
 #include <QPushButton>
-#include <QVBoxLayout>
 
 #include <algorithm>
+
+#include "core/translator.hpp"
 
 namespace sky {
 
 namespace {
 
-constexpr int kGap = 10;
-constexpr int kAbove = 12;
-constexpr int kBelow = 6;
+constexpr int kGap = 4;
 
 }  // namespace
 
-StorePagination::StorePagination(QWidget *parent) : QWidget(parent), m_row(new QHBoxLayout())
-{
-    auto *column = new QVBoxLayout(this);
-    column->setContentsMargins(0, kAbove, 0, kBelow);
+StorePagination::StorePagination(QWidget *parent) : QWidget(parent), m_row(new QHBoxLayout(this)) {
+    setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    m_row->setContentsMargins(0, 0, 0, 0);
     m_row->setSpacing(kGap);
-    column->addLayout(m_row);
 }
 
-std::pair<int, int> StorePagination::pageWindow(int current, int total)
-{
+std::pair<int, int> StorePagination::pageWindow(int current, int total) {
     current = std::min(current, total);
     int start = std::max(1, current - 2);
     const int end = std::min(total, start + 4);
@@ -35,8 +29,7 @@ std::pair<int, int> StorePagination::pageWindow(int current, int total)
     return {start, end};
 }
 
-void StorePagination::setPages(int current, int total, bool busy)
-{
+void StorePagination::setPages(int current, int total, bool busy) {
     while (QLayoutItem *item = m_row->takeAt(0)) {
         if (QWidget *widget = item->widget()) {
             widget->hide();
@@ -49,22 +42,26 @@ void StorePagination::setPages(int current, int total, bool busy)
         return;
     }
     current = std::min(current, total);
-    const auto addButton = [this](const QString &label, int page, bool enabled, bool active) {
+    const auto addButton = [this](const QString &label, const QString &tip, int page, bool enabled,
+                                  bool active) {
         auto *button = new QPushButton(label, this);
-        button->setObjectName(active ? QStringLiteral("PageButtonActive") : QStringLiteral("PageButton"));
+        button->setObjectName(active ? QStringLiteral("PageButtonActive")
+                                     : QStringLiteral("PageButton"));
         button->setEnabled(enabled);
         button->setCursor(Qt::PointingHandCursor);
+        if (!tip.isEmpty()) {
+            button->setToolTip(tip);
+            button->setAccessibleName(tip);
+        }
         connect(button, &QPushButton::clicked, this, [this, page] { emit pageRequested(page); });
         m_row->addWidget(button);
     };
-    m_row->addStretch();
-    addButton(tr("Prev"), current - 1, !busy && current > 1, false);
+    addButton(QStringLiteral("\u2039"), tr("Prev"), current - 1, !busy && current > 1, false);
     const auto [start, end] = pageWindow(current, total);
     for (int page = start; page <= end; ++page) {
-        addButton(QString::number(page), page, !busy && page != current, page == current);
+        addButton(QString::number(page), {}, page, !busy && page != current, page == current);
     }
-    addButton(tr("Next"), current + 1, !busy && current < total, false);
-    m_row->addStretch();
+    addButton(QStringLiteral("\u203A"), tr("Next"), current + 1, !busy && current < total, false);
 }
 
 }  // namespace sky

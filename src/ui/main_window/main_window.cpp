@@ -9,6 +9,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QShortcut>
 #include <QSignalBlocker>
 #include <QStackedWidget>
 #include <QTextEdit>
@@ -18,20 +19,23 @@
 #include <cmath>
 #include <set>
 
-#include "core/translator.hpp"
-#include "ui/controllers/player_controller.hpp"
-#include "core/version.hpp"
 #include "core/string_utils.hpp"
+#include "core/translator.hpp"
+#include "core/version.hpp"
 #include "platform/file_dialog.hpp"
 #include "platform/window_attributes.hpp"
-#include "services/settings/config_service.hpp"
 #include "services/library/favorites_service.hpp"
 #include "services/library/library_service.hpp"
 #include "services/library/playlist_service.hpp"
 #include "services/library/recent_service.hpp"
+#include "services/settings/config_service.hpp"
+#include "ui/animation/expand_reveal.hpp"
+#include "ui/controllers/player_controller.hpp"
+#include "ui/core/easing.hpp"
 #include "ui/core/elevation_layer.hpp"
 #include "ui/main_window/add_sheet_button.hpp"
 #include "ui/main_window/bulk_toolbar.hpp"
+#include "ui/main_window/expandable_search.hpp"
 #include "ui/main_window/library_view.hpp"
 #include "ui/main_window/nav_drawer.hpp"
 #include "ui/main_window/nav_toggle.hpp"
@@ -41,11 +45,11 @@
 #include "ui/main_window/playlists_view.hpp"
 #include "ui/main_window/scroll_top_button.hpp"
 #include "ui/main_window/sheet_actions_menu.hpp"
+#include "ui/main_window/sky_status_chip.hpp"
 #include "ui/main_window/store_view.hpp"
 #include "ui/theme_manager.hpp"
 #include "ui/widgets/confirm_popup.hpp"
 #include "ui/widgets/icon_button.hpp"
-#include "ui/widgets/search_field.hpp"
 #include "ui/widgets/state_card.hpp"
 #include "ui/widgets/toast_host.hpp"
 
@@ -53,13 +57,14 @@ namespace sky {
 
 namespace {
 
-constexpr int kSearchGap = 20;
-constexpr int kSidePadding = 20;
-constexpr int kHeaderPadY = 6;
 constexpr int kHeaderGap = 8;
-constexpr int kBulkEntryMargin = 10;
-constexpr int kBulkToolbarGap = 12;
-constexpr int kNavToggleInset = 16;
+constexpr int kSidePadding = 20;
+constexpr int kHeaderBarHeight = 42;
+constexpr int kHeaderSpacing = 10;
+constexpr int kNavClearanceGap = 12;
+constexpr int kSearchExpandedMaxWidth = 320;
+constexpr int kBulkToolbarGap = 8;
+constexpr int kNavToggleInset = 14;
 constexpr int kAddRight = 20;
 constexpr int kAddBottom = 5;
 constexpr int kScrollTopRight = 20;
@@ -68,19 +73,19 @@ constexpr int kScrollTopBottom = 170;
 constexpr const char *kLocalPlaceholder = trNoop("Search the music sheet or author name...");
 constexpr const char *kStorePlaceholder = trNoop("Search title, artist, or transcriber...");
 
-QPushButton *makeBulkToggle(QWidget *parent)
-{
+QPushButton *makeBulkToggle(QWidget *parent) {
     auto *button = new QPushButton(tr("Multi-select"), parent);
     button->setObjectName(QStringLiteral("NeutralButton"));
     button->setCheckable(true);
+    button->setFixedHeight(38);
     button->setCursor(Qt::PointingHandCursor);
     return button;
 }
 
 }  // namespace
 
-MainWindow::MainWindow(MainWindowServices services, QWidget *parent) : QWidget(parent), m_services(services)
-{
+MainWindow::MainWindow(MainWindowServices services, QWidget *parent)
+    : QWidget(parent), m_services(services) {
     setObjectName(QStringLiteral("MainWindow"));
     setAttribute(Qt::WA_StyledBackground);
     setFocusPolicy(Qt::ClickFocus);
@@ -104,25 +109,35 @@ MainWindow::MainWindow(MainWindowServices services, QWidget *parent) : QWidget(p
     applyThemeTitleBar(this);
 }
 
-void MainWindow::buildLayout()
-{
+void MainWindow::buildLayout() {
     m_elevation = new ElevationLayer(this);
 
-    auto *content = new QWidget(this);
-    content->setObjectName(QStringLiteral("LibraryArea"));
-    auto *column = new QVBoxLayout(content);
-    column->setContentsMargins(0, kNavToggleInset, 0, PlayerFooter::kHeight - PlayerFooter::kOverhang);
+    m_content = new QWidget(this);
+    m_content->setObjectName(QStringLiteral("LibraryArea"));
+    auto *column = new QVBoxLayout(m_content);
+    column->setContentsMargins(0, kNavToggleInset, 0,
+                               PlayerFooter::kHeight - PlayerFooter::kOverhang);
     column->setSpacing(0);
 
-    m_search = new SearchField(content);
-    auto *searchRow = new QHBoxLayout();
-    searchRow->addStretch();
-    searchRow->addWidget(m_search);
-    searchRow->addStretch();
-    column->addLayout(searchRow);
-    column->addSpacing(kSearchGap);
+    m_headerBar = new QWidget(m_content);
+    m_headerBar->setMinimumHeight(kHeaderBarHeight);
+    auto *header = new QHBoxLayout(m_headerBar);
+    header->setContentsMargins(kNavToggleInset + 42 + kNavClearanceGap, 0, kSidePadding, 0);
+    header->setSpacing(kHeaderSpacing);
+    m_heading = new QLabel(m_headerBar);
+    m_heading->setObjectName(QStringLiteral("LibraryHeading"));
+    m_sky = new SkyStatusChip(m_headerBar);
+    m_search = new ExpandableSearch(m_headerBar);
+    m_bulkToggle = makeBulkToggle(m_headerBar);
+    header->addWidget(m_heading);
+    header->addWidget(m_sky);
+    header->addStretch(1);
+    header->addWidget(m_search);
+    header->addWidget(m_bulkToggle);
+    column->addWidget(m_headerBar);
+    column->addSpacing(kHeaderGap);
 
-    m_pages = new QStackedWidget(content);
+    m_pages = new QStackedWidget(m_content);
     column->addWidget(m_pages, 1);
 
     m_localPage = new QWidget(m_pages);
@@ -130,33 +145,17 @@ void MainWindow::buildLayout()
     local->setContentsMargins(0, 0, 0, 0);
     local->setSpacing(0);
 
-    m_headingRow = new QWidget(m_localPage);
-    auto *heading = new QHBoxLayout(m_headingRow);
-    heading->setContentsMargins(kSidePadding, kHeaderPadY, kSidePadding, kHeaderPadY);
-    m_heading = new QLabel(m_headingRow);
-    m_heading->setObjectName(QStringLiteral("LibraryHeading"));
-    m_bulkToggle = makeBulkToggle(m_headingRow);
-    heading->addWidget(m_heading);
-    heading->addStretch();
-    heading->addWidget(m_bulkToggle);
-    local->addWidget(m_headingRow);
-
     m_detailBar = new PlaylistDetailBar(m_localPage);
-    local->addWidget(m_detailBar);
-    m_bulkEntryRow = new QWidget(m_localPage);
-    auto *entry = new QHBoxLayout(m_bulkEntryRow);
-    entry->setContentsMargins(kSidePadding, kBulkEntryMargin, kSidePadding, kBulkEntryMargin);
-    m_bulkEntryToggle = makeBulkToggle(m_bulkEntryRow);
-    entry->addStretch();
-    entry->addWidget(m_bulkEntryToggle);
-    local->addWidget(m_bulkEntryRow);
-    local->addSpacing(kHeaderGap);
+    m_detailReveal = new ExpandReveal(m_detailBar, kHeaderExpandMs, m_localPage);
+    local->addWidget(m_detailReveal);
 
-    auto *toolbarRow = new QHBoxLayout();
+    auto *toolbarHost = new QWidget(m_localPage);
+    auto *toolbarRow = new QHBoxLayout(toolbarHost);
     toolbarRow->setContentsMargins(kSidePadding, 0, kSidePadding, kBulkToolbarGap);
-    m_bulkToolbar = new BulkToolbar(m_localPage);
+    m_bulkToolbar = new BulkToolbar(toolbarHost);
     toolbarRow->addWidget(m_bulkToolbar);
-    local->addLayout(toolbarRow);
+    m_bulkReveal = new ExpandReveal(toolbarHost, kHeaderExpandMs, m_localPage);
+    local->addWidget(m_bulkReveal);
 
     m_model = new LibraryModel(m_services.library, m_services.favorites, m_services.recent, this);
     m_empty = new StateCard(m_localPage);
@@ -175,7 +174,7 @@ void MainWindow::buildLayout()
 
     auto *root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
-    root->addWidget(content);
+    root->addWidget(m_content);
 
     m_footer = new PlayerFooter(this);
     m_addButton = createAddSheetButton(this);
@@ -189,21 +188,26 @@ void MainWindow::buildLayout()
     m_toasts = new ToastHost(this);
 
     m_elevation->track(m_search, 10, [this] {
-        if (!m_search->hasFocus()) {
+        if (!m_search->hasSearchFocus()) {
             return std::vector<ShadowSpec>{};
         }
         return std::vector<ShadowSpec>{ShadowSpec{5, {0, 0}, currentTheme().hoverColor}};
     });
-    m_elevation->track(m_footer, 0, [] { return std::vector<ShadowSpec>{currentTheme().shadowFooter}; });
-    m_elevation->track(m_scrollTop, 8, [] { return std::vector<ShadowSpec>{currentTheme().shadowControl}; });
-    m_elevation->track(m_bulkToolbar, 14, [] { return std::vector<ShadowSpec>{currentTheme().shadowBulk}; });
-    for (QPushButton *toggle : {m_bulkToggle, m_bulkEntryToggle}) {
-        m_elevation->track(toggle, 10, [toggle] {
-            return toggle->isEnabled() ? std::vector<ShadowSpec>{currentTheme().shadowControl} : std::vector<ShadowSpec>{};
-        });
-    }
+    m_elevation->track(m_footer, 0,
+                       [] { return std::vector<ShadowSpec>{currentTheme().shadowFooter}; });
+    m_elevation->track(m_scrollTop, 8,
+                       [] { return std::vector<ShadowSpec>{currentTheme().shadowControl}; });
+    m_elevation->track(m_bulkToolbar, 14,
+                       [] { return std::vector<ShadowSpec>{currentTheme().shadowBulk}; });
+    m_elevation->track(m_bulkToggle, 10, [this] {
+        return m_bulkToggle->isEnabled() ? std::vector<ShadowSpec>{currentTheme().shadowControl}
+                                         : std::vector<ShadowSpec>{};
+    });
 
-    connect(m_search, &QLineEdit::textChanged, this, [this](const QString &text) {
+    auto *findShortcut = new QShortcut(QKeySequence::Find, this);
+    connect(findShortcut, &QShortcut::activated, this, [this] { m_search->expand(true); });
+
+    connect(m_search, &ExpandableSearch::textChanged, this, [this](const QString &text) {
         if (m_tab == LibraryTab::Store) {
             m_storeView->setQuery(text);
         } else {
@@ -221,22 +225,25 @@ void MainWindow::buildLayout()
     });
     connect(m_scrollTop, &QAbstractButton::clicked, m_list, &LibraryView::scrollToTopSmoothly);
     connect(m_addButton, &QAbstractButton::clicked, this, &MainWindow::importSheets);
-    connect(m_menu, &SheetActionsMenu::triggered, this, [this](SheetAction action) { handleMenuAction(static_cast<int>(action)); });
+    connect(m_menu, &SheetActionsMenu::triggered, this,
+            [this](SheetAction action) { handleMenuAction(static_cast<int>(action)); });
     connect(m_menu, &SheetActionsMenu::closed, this, [this] {
         m_list->setOpenMenuRow(-1);
         m_playlistsView->setOpenMenuRow(-1);
     });
 
-    for (QPushButton *toggle : {m_bulkToggle, m_bulkEntryToggle}) {
-        connect(toggle, &QPushButton::clicked, this, [this] { setBulkMode(!m_model->bulkMode()); });
-    }
+    connect(m_bulkToggle, &QPushButton::clicked, this,
+            [this] { setBulkMode(!m_model->bulkMode()); });
     connect(m_bulkToolbar, &BulkToolbar::doneRequested, this, [this] { setBulkMode(false); });
-    connect(m_bulkToolbar, &BulkToolbar::playlistChosen, this, [this](const std::string &id) { m_bulkPlaylistId = id; });
+    connect(m_bulkToolbar, &BulkToolbar::playlistChosen, this,
+            [this](const std::string &id) { m_bulkPlaylistId = id; });
     connect(m_bulkToolbar, &BulkToolbar::selectAllRequested, this, [this] {
         const std::vector<std::string> visible = m_model->visibleKeys();
         std::set<std::string> selected = m_model->selected();
         const bool all = !visible.empty() &&
-                         std::all_of(visible.begin(), visible.end(), [&](const std::string &key) { return selected.contains(key); });
+                         std::all_of(visible.begin(), visible.end(), [&](const std::string &key) {
+                             return selected.contains(key);
+                         });
         for (const std::string &key : visible) {
             if (all) {
                 selected.erase(key);
@@ -246,16 +253,19 @@ void MainWindow::buildLayout()
         }
         m_model->setSelected(selected);
     });
-    connect(m_bulkToolbar, &BulkToolbar::addToPlaylistRequested, this, &MainWindow::addSelectionToPlaylist);
+    connect(m_bulkToolbar, &BulkToolbar::addToPlaylistRequested, this,
+            &MainWindow::addSelectionToPlaylist);
     connect(m_bulkToolbar, &BulkToolbar::deleteRequested, this, &MainWindow::deleteSelection);
 
     connect(m_detailBar, &PlaylistDetailBar::backRequested, this, [this] {
         m_activePlaylistId.clear();
         render();
     });
-    connect(m_playlistsView, &PlaylistsView::createRequested, m_picker, &PlaylistPicker::openForNew);
+    connect(m_playlistsView, &PlaylistsView::createRequested, m_picker,
+            &PlaylistPicker::openForNew);
     connect(m_playlistsView, &PlaylistsView::playlistOpened, this, &MainWindow::openPlaylist);
-    connect(m_playlistsView, &PlaylistsView::actionMenuRequested, this, &MainWindow::openPlaylistMenu);
+    connect(m_playlistsView, &PlaylistsView::actionMenuRequested, this,
+            &MainWindow::openPlaylistMenu);
     connect(m_picker, &PlaylistPicker::toastRequested, this, &MainWindow::showToast);
     connect(m_picker, &Overlay::opened, this, [this] { emit shortcutsSuspended(true); });
     connect(m_picker, &Overlay::closed, this, [this] { emit shortcutsSuspended(false); });
@@ -272,19 +282,21 @@ void MainWindow::buildLayout()
         }
     });
 
-    m_services.player.setVisibleIndicesProvider([this] {
-        return showingLocalList() ? m_model->visibleIndices() : std::vector<int>{};
-    });
+    m_services.player.setVisibleIndicesProvider(
+        [this] { return showingLocalList() ? m_model->visibleIndices() : std::vector<int>{}; });
     connect(&m_services.player, &PlayerController::targetChanged, this, &MainWindow::refreshTarget);
-    connect(&m_services.player, &PlayerController::positionChanged, m_footer, &PlayerFooter::setPosition);
-    connect(&m_services.player, &PlayerController::playingChanged, m_footer, &PlayerFooter::setPlaying);
-    connect(&m_services.player, &PlayerController::loopModeChanged, m_footer, &PlayerFooter::setLoopMode);
+    connect(&m_services.player, &PlayerController::positionChanged, m_footer,
+            &PlayerFooter::setPosition);
+    connect(&m_services.player, &PlayerController::playingChanged, m_footer,
+            &PlayerFooter::setPlaying);
+    connect(&m_services.player, &PlayerController::loopModeChanged, m_footer,
+            &PlayerFooter::setLoopMode);
     connect(&m_services.config, &ConfigService::changed, this, &MainWindow::applyConfig);
 }
 
-void MainWindow::wireNavigation()
-{
-    connect(m_navToggle, &QAbstractButton::clicked, this, [this] { m_drawer->setOpen(!m_drawer->isOpen()); });
+void MainWindow::wireNavigation() {
+    connect(m_navToggle, &QAbstractButton::clicked, this,
+            [this] { m_drawer->setOpen(!m_drawer->isOpen()); });
     connect(m_drawer, &NavDrawer::tabChosen, this, [this](LibraryTab tab) {
         setActiveTab(tab);
         setFocus();
@@ -296,8 +308,7 @@ void MainWindow::wireNavigation()
     });
 }
 
-void MainWindow::wireFooter()
-{
+void MainWindow::wireFooter() {
     PlayerController &player = m_services.player;
     connect(m_footer, &PlayerFooter::settingsRequested, this, &MainWindow::settingsRequested);
     connect(m_footer, &PlayerFooter::themeToggleRequested, this, &MainWindow::themeToggleRequested);
@@ -323,8 +334,7 @@ void MainWindow::wireFooter()
     });
 }
 
-void MainWindow::setActiveTab(LibraryTab tab)
-{
+void MainWindow::setActiveTab(LibraryTab tab) {
     if (m_tab == LibraryTab::Store) {
         m_storeView->setQuery(m_search->text());
     } else {
@@ -337,10 +347,16 @@ void MainWindow::setActiveTab(LibraryTab tab)
     m_drawer->setActiveTab(tab);
     const bool store = tab == LibraryTab::Store;
     m_addButton->setVisible(!store);
+    const QString nextQuery = store ? m_storeView->query() : m_localQuery;
     {
         const QSignalBlocker blocker(m_search);
         m_search->setPlaceholderText(tr(store ? kStorePlaceholder : kLocalPlaceholder));
-        m_search->setText(store ? m_storeView->query() : m_localQuery);
+        m_search->setText(nextQuery);
+    }
+    if (!nextQuery.isEmpty()) {
+        m_search->expand(false);
+    } else if (m_search->isExpanded() && !m_search->hasSearchFocus()) {
+        m_search->collapse(isVisible());
     }
     if (store) {
         m_storeView->activate();
@@ -350,13 +366,11 @@ void MainWindow::setActiveTab(LibraryTab tab)
     render();
 }
 
-bool MainWindow::showingLocalList() const
-{
+bool MainWindow::showingLocalList() const {
     return m_pages->currentWidget() == m_localPage;
 }
 
-std::vector<int> MainWindow::playlistSheetIndices(const std::string &playlistId) const
-{
+std::vector<int> MainWindow::playlistSheetIndices(const std::string &playlistId) const {
     std::vector<int> indices;
     if (const Playlist *playlist = m_services.playlists.find(playlistId)) {
         for (const std::string &key : playlist->sheetKeys) {
@@ -369,8 +383,7 @@ std::vector<int> MainWindow::playlistSheetIndices(const std::string &playlistId)
     return indices;
 }
 
-void MainWindow::openPlaylist(const std::string &playlistId)
-{
+void MainWindow::openPlaylist(const std::string &playlistId) {
     if (!m_services.playlists.find(playlistId)) {
         return;
     }
@@ -378,19 +391,22 @@ void MainWindow::openPlaylist(const std::string &playlistId)
     render();
 }
 
-void MainWindow::render()
-{
+void MainWindow::render() {
+    const bool animated = isVisible();
     if (m_tab == LibraryTab::Store) {
+        m_heading->setText(tr("Store"));
+        m_detailReveal->setExpanded(false, animated);
         m_pages->setCurrentWidget(m_storeView);
-    } else if (m_tab == LibraryTab::Playlists && m_services.playlists.find(m_activePlaylistId) == nullptr) {
+    } else if (m_tab == LibraryTab::Playlists &&
+               m_services.playlists.find(m_activePlaylistId) == nullptr) {
         m_activePlaylistId.clear();
+        m_heading->setText(LibraryModel::tabTitle(LibraryTab::Playlists));
+        m_detailReveal->setExpanded(false, animated);
         m_pages->setCurrentWidget(m_playlistsView);
     } else {
         const bool detail = m_tab == LibraryTab::Playlists;
-        m_headingRow->setVisible(!detail);
-        m_detailBar->setVisible(detail);
-        m_bulkEntryRow->setVisible(detail);
         m_heading->setText(LibraryModel::tabTitle(m_tab));
+        m_detailReveal->setExpanded(detail, animated);
         if (detail) {
             const Playlist *playlist = m_services.playlists.find(m_activePlaylistId);
             const std::vector<int> indices = playlistSheetIndices(m_activePlaylistId);
@@ -403,41 +419,41 @@ void MainWindow::render()
         }
         m_pages->setCurrentWidget(m_localPage);
     }
-    m_scrollTop->setVisible(showingLocalList() && m_list->verticalScrollBar()->value() >= kScrollTopThreshold);
+    const bool localList = showingLocalList();
+    m_bulkToggle->setVisible(localList);
+    m_scrollTop->setVisible(localList &&
+                            m_list->verticalScrollBar()->value() >= kScrollTopThreshold);
     refreshEmptyState();
     refreshBulkToolbar();
+    alignSearchWithNavToggle();
 }
 
-void MainWindow::refreshEmptyState()
-{
+void MainWindow::refreshEmptyState() {
     const bool empty = m_model->rowCount() == 0;
     m_empty->setVisible(empty);
     m_list->setVisible(!empty);
 }
 
-void MainWindow::refreshBulkToolbar()
-{
+void MainWindow::refreshBulkToolbar() {
     const bool bulk = m_model->bulkMode();
-    m_bulkToolbar->setVisible(bulk && showingLocalList());
+    m_bulkReveal->setExpanded(bulk && showingLocalList(), isVisible());
     const QString label = bulk ? tr("Exit multi-select") : tr("Multi-select");
-    for (QPushButton *toggle : {m_bulkToggle, m_bulkEntryToggle}) {
-        const QSignalBlocker blocker(toggle);
-        toggle->setText(label);
-        toggle->setChecked(bulk);
-    }
+    const QSignalBlocker blocker(m_bulkToggle);
+    m_bulkToggle->setText(label);
+    m_bulkToggle->setChecked(bulk);
     if (!bulk) {
         return;
     }
     const std::vector<std::string> visible = m_model->visibleKeys();
     const std::set<std::string> &selected = m_model->selected();
     const bool all = !visible.empty() &&
-                     std::all_of(visible.begin(), visible.end(), [&](const std::string &key) { return selected.contains(key); });
+                     std::all_of(visible.begin(), visible.end(),
+                                 [&](const std::string &key) { return selected.contains(key); });
     m_bulkToolbar->setPlaylists(m_services.playlists.playlists(), m_bulkPlaylistId);
     m_bulkToolbar->setState(static_cast<int>(selected.size()), all, !visible.empty());
 }
 
-void MainWindow::setBulkMode(bool enabled)
-{
+void MainWindow::setBulkMode(bool enabled) {
     if (enabled) {
         const auto &playlists = m_services.playlists.playlists();
         if (!m_services.playlists.find(m_bulkPlaylistId)) {
@@ -451,8 +467,7 @@ void MainWindow::setBulkMode(bool enabled)
     refreshBulkToolbar();
 }
 
-void MainWindow::onCardActivated(int libraryIndex)
-{
+void MainWindow::onCardActivated(int libraryIndex) {
     const SheetEntry *entry = m_services.library.entry(libraryIndex);
     if (!entry) {
         return;
@@ -464,11 +479,11 @@ void MainWindow::onCardActivated(int libraryIndex)
     m_services.player.selectLocal(libraryIndex, true);
 }
 
-void MainWindow::addSelectionToPlaylist()
-{
+void MainWindow::addSelectionToPlaylist() {
     const Playlist *playlist = m_services.playlists.find(m_bulkPlaylistId);
     if (!playlist) {
-        showToast(Toast{ToastType::Warning, {}, trUtf8("Create or select a playlist first."), kDefaultToastMs});
+        showToast(Toast{
+            ToastType::Warning, {}, trUtf8("Create or select a playlist first."), kDefaultToastMs});
         return;
     }
     std::vector<std::string> keys;
@@ -486,32 +501,33 @@ void MainWindow::addSelectionToPlaylist()
         showToast(Toast{ToastType::Warning, {}, added.error().userMessage, kDefaultToastMs});
         return;
     }
-    showToast(Toast{added.value() > 0 ? ToastType::Success : ToastType::Warning, {},
-                    PlaylistService::bulkAddMessage(added.value(), name), kDefaultToastMs});
+    showToast(Toast{added.value() > 0 ? ToastType::Success : ToastType::Warning,
+                    {},
+                    PlaylistService::bulkAddMessage(added.value(), name),
+                    kDefaultToastMs});
 }
 
-void MainWindow::deleteSelection()
-{
+void MainWindow::deleteSelection() {
     const std::set<std::string> selected = m_model->selected();
     if (selected.empty()) {
         return;
     }
-    m_confirm->ask(toQString(LibraryService::deleteConfirmation(selected.size())), [this, selected] {
-        const DeleteSummary summary = m_services.library.deleteSheets(selected);
-        showToast(LibraryService::deleteToast(summary));
-        if (summary.indexCommitted && !summary.deletedKeys.empty()) {
-            setBulkMode(false);
-        }
-    });
+    m_confirm->ask(toQString(LibraryService::deleteConfirmation(selected.size())),
+                   [this, selected] {
+                       const DeleteSummary summary = m_services.library.deleteSheets(selected);
+                       showToast(LibraryService::deleteToast(summary));
+                       if (summary.indexCommitted && !summary.deletedKeys.empty()) {
+                           setBulkMode(false);
+                       }
+                   });
 }
 
-void MainWindow::setSkyStatus(const QString &text, int tone, const QString &tip)
-{
-    m_footer->setSkyStatus(text, tone, tip);
+void MainWindow::setSkyStatus(const QString &text, int tone, const QString &tip) {
+    m_sky->setStatus(text, static_cast<SkyStatusChip::Tone>(tone), tip);
+    alignSearchWithNavToggle();
 }
 
-void MainWindow::openSheetMenu(int libraryIndex, const QRect &anchor)
-{
+void MainWindow::openSheetMenu(int libraryIndex, const QRect &anchor) {
     const SheetEntry *entry = m_services.library.entry(libraryIndex);
     if (!entry) {
         return;
@@ -520,8 +536,8 @@ void MainWindow::openSheetMenu(int libraryIndex, const QRect &anchor)
     m_menuLibraryIndex = libraryIndex;
     const bool favorite = m_services.favorites.isFavorite(entry->name());
     std::vector<SheetActionEntry> entries{
-        {SheetAction::Favorite, favorite ? tr("Unfavorite") : tr("Favorite"), QStringLiteral("heart"),
-         true, false, favorite},
+        {SheetAction::Favorite, favorite ? tr("Unfavorite") : tr("Favorite"),
+         QStringLiteral("heart"), true, false, favorite},
         {SheetAction::Edit, tr("Edit"), QStringLiteral("sheet-editor")},
         {SheetAction::AddToPlaylist, tr("Add to playlist"), QStringLiteral("collection-plus")},
     };
@@ -532,18 +548,18 @@ void MainWindow::openSheetMenu(int libraryIndex, const QRect &anchor)
         if (position != keys.end()) {
             entries.push_back({SheetAction::MoveUp, tr("Move up"), QStringLiteral("arrow-up-short"),
                                position != keys.begin()});
-            entries.push_back({SheetAction::MoveDown, tr("Move down"), QStringLiteral("arrow-down-short"),
-                               position + 1 != keys.end()});
+            entries.push_back({SheetAction::MoveDown, tr("Move down"),
+                               QStringLiteral("arrow-down-short"), position + 1 != keys.end()});
         }
-        entries.push_back({SheetAction::RemoveFromPlaylist, tr("Remove from playlist"), QStringLiteral("dash-circle")});
+        entries.push_back({SheetAction::RemoveFromPlaylist, tr("Remove from playlist"),
+                           QStringLiteral("dash-circle")});
     }
     entries.push_back({SheetAction::Delete, tr("Delete"), QStringLiteral("trash3"), true, true});
     m_menu->setEntries(std::move(entries));
     m_menu->popupBeside(anchor, QRect(mapToGlobal(QPoint(0, 0)), size()));
 }
 
-void MainWindow::openPlaylistMenu(const std::string &playlistId, const QRect &anchor)
-{
+void MainWindow::openPlaylistMenu(const std::string &playlistId, const QRect &anchor) {
     m_menuContext = MenuContext::Playlist;
     m_menuPlaylistId = playlistId;
     m_menu->setEntries({
@@ -553,21 +569,21 @@ void MainWindow::openPlaylistMenu(const std::string &playlistId, const QRect &an
     m_menu->popupBeside(anchor, QRect(mapToGlobal(QPoint(0, 0)), size()));
 }
 
-void MainWindow::handleMenuAction(int rawAction)
-{
+void MainWindow::handleMenuAction(int rawAction) {
     const auto action = static_cast<SheetAction>(rawAction);
     if (m_menuContext == MenuContext::Playlist) {
         const std::string id = m_menuPlaylistId;
         if (action == SheetAction::Rename) {
             m_picker->openForRename(id);
         } else if (action == SheetAction::Delete) {
-            m_confirm->ask(tr("Delete this playlist? Sheets will remain in your library."), [this, id] {
-                m_services.playlists.remove(id);
-                if (m_activePlaylistId == id) {
-                    m_activePlaylistId.clear();
-                }
-                render();
-            });
+            m_confirm->ask(tr("Delete this playlist? Sheets will remain in your library."),
+                           [this, id] {
+                               m_services.playlists.remove(id);
+                               if (m_activePlaylistId == id) {
+                                   m_activePlaylistId.clear();
+                               }
+                               render();
+                           });
         }
         return;
     }
@@ -610,8 +626,7 @@ void MainWindow::handleMenuAction(int rawAction)
     }
 }
 
-void MainWindow::applyConfig()
-{
+void MainWindow::applyConfig() {
     const Config config = m_services.config.value();
     m_footer->setShortcutLabels(toQString(config.shortcut.pre), toQString(config.shortcut.play),
                                 toQString(config.shortcut.next));
@@ -623,8 +638,7 @@ void MainWindow::applyConfig()
     m_footer->setDelaySeconds(static_cast<int>(std::clamp(delay, 0.0, 5.0)));
 }
 
-void MainWindow::refreshTarget()
-{
+void MainWindow::refreshTarget() {
     const PlaybackTarget &target = m_services.player.target();
     if (target.kind == PlaybackTarget::Kind::None) {
         m_footer->showEmpty();
@@ -633,34 +647,30 @@ void MainWindow::refreshTarget()
     m_footer->showTarget(toQString(target.name), target.hasHoldNotes, target.totalSeconds);
 }
 
-void MainWindow::importSheets()
-{
+void MainWindow::importSheets() {
     const std::vector<std::filesystem::path> files = chooseSheetFiles(this);
     if (!files.empty()) {
         m_services.library.importFiles(files);
     }
 }
 
-void MainWindow::confirm(const QString &message, std::function<void()> onConfirm)
-{
+void MainWindow::confirm(const QString &message, std::function<void()> onConfirm) {
     m_confirm->ask(message, std::move(onConfirm));
 }
 
-void MainWindow::showToast(const Toast &toast)
-{
+void MainWindow::showToast(const Toast &toast) {
     m_toasts->show(toast);
 }
 
-bool MainWindow::textInputHasFocus() const
-{
+bool MainWindow::textInputHasFocus() const {
     const QWidget *focus = QApplication::focusWidget();
-    return qobject_cast<const QLineEdit *>(focus) || qobject_cast<const QAbstractSpinBox *>(focus) ||
+    return qobject_cast<const QLineEdit *>(focus) ||
+           qobject_cast<const QAbstractSpinBox *>(focus) ||
            qobject_cast<const QTextEdit *>(focus) || qobject_cast<const QPlainTextEdit *>(focus) ||
            qobject_cast<const QComboBox *>(focus);
 }
 
-void MainWindow::handleShortcut(ShortcutAction action)
-{
+void MainWindow::handleShortcut(ShortcutAction action) {
     if (textInputHasFocus() || m_picker->isOpen()) {
         return;
     }
@@ -682,8 +692,7 @@ void MainWindow::handleShortcut(ShortcutAction action)
     }
 }
 
-void MainWindow::bringToFront()
-{
+void MainWindow::bringToFront() {
     if (isMinimized()) {
         showNormal();
     }
@@ -692,22 +701,34 @@ void MainWindow::bringToFront()
     activateWindow();
 }
 
-void MainWindow::alignSearchWithNavToggle()
-{
-    QLayout *column = m_search->parentWidget()->layout();
-    const int top = std::max(0, kNavToggleInset + (m_navToggle->height() - m_search->sizeHint().height()) / 2);
-    const QMargins margins = column->contentsMargins();
-    if (margins.top() != top) {
-        column->setContentsMargins(margins.left(), top, margins.right(), margins.bottom());
+void MainWindow::alignSearchWithNavToggle() {
+    const int left = kNavToggleInset + m_navToggle->width() + kNavClearanceGap;
+    if (QLayout *headerLayout = m_headerBar->layout()) {
+        const QMargins hm = headerLayout->contentsMargins();
+        if (hm.left() != left) {
+            headerLayout->setContentsMargins(left, hm.top(), hm.right(), hm.bottom());
+        }
     }
+    const int headerHeight = std::max(kHeaderBarHeight, m_headerBar->sizeHint().height());
+    const int navTop = std::max(0, kNavToggleInset + (headerHeight - m_navToggle->height()) / 2);
+    m_navToggle->move(kNavToggleInset, navTop);
+
+    const int bulkWidth =
+        m_bulkToggle->isVisible() ? (m_bulkToggle->sizeHint().width() + kHeaderSpacing) : 0;
+    const int skyWidth = m_sky->sizeHint().width() + kHeaderSpacing;
+    const int headingWidth = m_heading->sizeHint().width();
+    const int available =
+        width() - left - kSidePadding - headingWidth - skyWidth - bulkWidth - (kHeaderSpacing * 2);
+    m_search->setExpandedWidth(std::clamp(available, 140, kSearchExpandedMaxWidth));
 }
 
-void MainWindow::positionOverlays()
-{
-    m_footer->setGeometry(0, height() - PlayerFooter::kHeight + PlayerFooter::kOverhang, width(), PlayerFooter::kHeight);
-    m_addButton->move(width() - kAddRight - m_addButton->width(), height() - kAddBottom - m_addButton->height());
-    m_scrollTop->move(width() - kScrollTopRight - m_scrollTop->width(), height() - kScrollTopBottom - m_scrollTop->height());
-    m_navToggle->move(kNavToggleInset, kNavToggleInset);
+void MainWindow::positionOverlays() {
+    m_footer->setGeometry(0, height() - PlayerFooter::kHeight + PlayerFooter::kOverhang, width(),
+                          PlayerFooter::kHeight);
+    m_addButton->move(width() - kAddRight - m_addButton->width(),
+                      height() - kAddBottom - m_addButton->height());
+    m_scrollTop->move(width() - kScrollTopRight - m_scrollTop->width(),
+                      height() - kScrollTopBottom - m_scrollTop->height());
     alignSearchWithNavToggle();
     m_drawer->syncToWindow();
     m_footer->raise();
@@ -718,8 +739,7 @@ void MainWindow::positionOverlays()
     m_toasts->relayout();
 }
 
-void MainWindow::resizeEvent(QResizeEvent *event)
-{
+void MainWindow::resizeEvent(QResizeEvent *event) {
     QWidget::resizeEvent(event);
     m_menu->hide();
     positionOverlays();

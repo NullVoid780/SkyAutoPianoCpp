@@ -2,6 +2,8 @@
 
 #include <QAbstractButton>
 
+class QVariantAnimation;
+
 namespace sky {
 
 class HoverTracker;
@@ -20,6 +22,8 @@ protected:
 private:
     QString m_iconId;
     HoverTracker *m_hover;
+    QVariantAnimation *m_activeAnim;
+    qreal m_active = 0.0;
 };
 
 }  // namespace sky

@@ -779,5 +779,10 @@
   "Version %1 was removed. Your library here is unchanged.": "Se eliminó la versión %1. Tu biblioteca aquí no ha cambiado.",
   "The old version was removed. Your library here is unchanged.": "Se eliminó la versión antigua. Tu biblioteca aquí no ha cambiado.",
   "Deleted from library, but playlist changes could not be saved.": "Eliminado de la biblioteca, pero no se pudieron guardar los cambios en las listas.",
-  "Deleted from library, but some sheet files could not be removed.": "Eliminado de la biblioteca, pero no se pudieron quitar algunos archivos de partitura."
+  "Deleted from library, but some sheet files could not be removed.": "Eliminado de la biblioteca, pero no se pudieron quitar algunos archivos de partitura.",
+  "Auto-next": "Auto-siguiente",
+  "Repeat 1": "Repetir 1",
+  "Playback stops after this song ends. Click to enable Auto-next.": "Se detiene al terminar la canción. Haz clic para activar Auto-siguiente.",
+  "Auto-next is on: plays the next song automatically after finishing. Click to switch to Repeat 1.": "Auto-siguiente activado: reproduce la siguiente canción automáticamente. Haz clic para cambiar a Repetir 1.",
+  "Repeat 1 is on: replays this song after finishing. Click to turn off.": "Repetir 1 activado: vuelve a reproducir esta canción al terminar. Haz clic para desactivar."
 }

@@ -4,13 +4,11 @@ namespace sky {
 
 namespace {
 
-QColor rgba(int r, int g, int b, qreal a)
-{
+QColor rgba(int r, int g, int b, qreal a) {
     return QColor(r, g, b, qRound(a * 255));
 }
 
-AccentPalette accents()
-{
+AccentPalette accents() {
     AccentPalette p;
     p.blue600 = QColor("#2563eb");
     p.blue700 = QColor("#1d4ed8");
@@ -55,8 +53,7 @@ AccentPalette accents()
     return p;
 }
 
-void applyShared(Theme &t)
-{
+void applyShared(Theme &t) {
     t.accent = accents();
     const AccentPalette &a = t.accent;
     t.holdBadgeFill = rgba(37, 99, 235, 0.14);
@@ -121,8 +118,7 @@ void applyShared(Theme &t)
     t.shadowToast = {30, {0, 12}, rgba(0, 0, 0, 0.25)};
 }
 
-void applySharedSettings(Theme &t)
-{
+void applySharedSettings(Theme &t) {
     const AccentPalette &a = t.accent;
     SettingsPalette &s = t.settings;
     s.discordFill = QColor(88, 101, 242);
@@ -151,8 +147,7 @@ void applySharedSettings(Theme &t)
     s.knobShadow = {8, {0, 2}, rgba(0, 0, 0, 0.2)};
 }
 
-void applyLightSettings(Theme &t)
-{
+void applyLightSettings(Theme &t) {
     const AccentPalette &a = t.accent;
     SettingsPalette &s = t.settings;
     s.subtleFill = rgba(0, 0, 0, 0.04);
@@ -206,8 +201,7 @@ void applyLightSettings(Theme &t)
     s.modalShadow = {60, {0, 20}, rgba(0, 0, 0, 0.15)};
 }
 
-void applyDarkSettings(Theme &t)
-{
+void applyDarkSettings(Theme &t) {
     const AccentPalette &a = t.accent;
     SettingsPalette &s = t.settings;
     s.subtleFill = rgba(255, 255, 255, 0.06);
@@ -261,8 +255,7 @@ void applyDarkSettings(Theme &t)
     s.modalShadow = {60, {0, 20}, rgba(0, 0, 0, 0.3)};
 }
 
-void applyUpdate(Theme &t)
-{
+void applyUpdate(Theme &t) {
     UpdatePalette &u = t.update;
     u.changelogDim = rgba(0, 0, 0, 0.5);
     u.changelogBorder = rgba(255, 255, 255, 0.1);
@@ -287,8 +280,7 @@ void applyUpdate(Theme &t)
     u.gotItShadow = {8, {0, 2}, rgba(0, 0, 0, 0.2)};
 }
 
-void applyEditor(Theme &t, bool dark)
-{
+void applyEditor(Theme &t, bool dark) {
     EditorPalette &e = t.editor;
     e.rowHoverFill = rgba(110, 110, 110, 0.1);
     e.rowEditFill = rgba(110, 110, 110, 0.3);
@@ -312,8 +304,7 @@ void applyEditor(Theme &t, bool dark)
     }
 }
 
-void applyCore(Theme &t, const CoreColors &core)
-{
+void applyCore(Theme &t, const CoreColors &core) {
     if (core.background) {
         t.background = *core.background;
     }
@@ -326,8 +317,7 @@ void applyCore(Theme &t, const CoreColors &core)
     }
 }
 
-void applySections(Theme &t)
-{
+void applySections(Theme &t) {
     t.cardFill = t.background;
     t.cardText = t.fontColor;
     t.footerFill = t.background;
@@ -341,8 +331,7 @@ void applySections(Theme &t)
     t.windowBorder = t.windowMain;
 }
 
-Theme makeLight(const CoreColors &core)
-{
+Theme makeLight(const CoreColors &core) {
     Theme t;
     applyShared(t);
     const AccentPalette &a = t.accent;
@@ -386,7 +375,7 @@ Theme makeLight(const CoreColors &core)
     t.speedFieldBg = a.gray100;
     t.speedFieldText = a.ink900;
     t.switchTrackOff = a.gray200;
-    t.switchKnob = a.slate400;
+    t.switchKnob = a.white;
     t.loopIcon = a.amber500;
     t.loopIconHover = a.amber600;
     t.scrollHandle = a.slate400;
@@ -418,8 +407,7 @@ Theme makeLight(const CoreColors &core)
     return t;
 }
 
-Theme makeDark(const CoreColors &core)
-{
+Theme makeDark(const CoreColors &core) {
     Theme t;
     applyShared(t);
     const AccentPalette &a = t.accent;
@@ -502,48 +490,46 @@ Theme makeDark(const CoreColors &core)
 
 }  // namespace
 
-QString cssColor(const QColor &color)
-{
-    return QStringLiteral("rgba(%1, %2, %3, %4)").arg(color.red()).arg(color.green()).arg(color.blue()).arg(color.alpha());
+QString cssColor(const QColor &color) {
+    return QStringLiteral("rgba(%1, %2, %3, %4)")
+        .arg(color.red())
+        .arg(color.green())
+        .arg(color.blue())
+        .arg(color.alpha());
 }
 
-QColor withAlpha(QColor color, qreal alpha)
-{
+QColor withAlpha(QColor color, qreal alpha) {
     color.setAlphaF(color.alphaF() * alpha);
     return color;
 }
 
-QColor blend(const QColor &from, const QColor &to, qreal amount)
-{
-    const auto mix = [amount](int a, int b) { return qRound(a + (b - a) * amount); };
-    return QColor(mix(from.red(), to.red()), mix(from.green(), to.green()), mix(from.blue(), to.blue()),
-                  mix(from.alpha(), to.alpha()));
+QColor blend(const QColor &from, const QColor &to, qreal amount) {
+    const auto mix = [amount](int a, int b) {
+        return qRound(a + (b - a) * amount);
+    };
+    return QColor(mix(from.red(), to.red()), mix(from.green(), to.green()),
+                  mix(from.blue(), to.blue()), mix(from.alpha(), to.alpha()));
 }
 
-Theme Theme::build(AppTheme kind, const CoreColors &core)
-{
+Theme Theme::build(AppTheme kind, const CoreColors &core) {
     return kind == AppTheme::Dark ? makeDark(core) : makeLight(core);
 }
 
-const Theme &Theme::light()
-{
+const Theme &Theme::light() {
     static const Theme theme = makeLight({});
     return theme;
 }
 
-const Theme &Theme::dark()
-{
+const Theme &Theme::dark() {
     static const Theme theme = makeDark({});
     return theme;
 }
 
-const Theme &Theme::forKind(AppTheme kind)
-{
+const Theme &Theme::forKind(AppTheme kind) {
     return kind == AppTheme::Dark ? dark() : light();
 }
 
-QColor Theme::toastBase(int type) const
-{
+QColor Theme::toastBase(int type) const {
     switch (type) {
     case 1:
         return toastSuccess;
@@ -558,8 +544,7 @@ QColor Theme::toastBase(int type) const
     }
 }
 
-QMap<QString, QString> Theme::qssTokens() const
-{
+QMap<QString, QString> Theme::qssTokens() const {
     const AccentPalette &a = accent;
     QMap<QString, QString> t;
     t["background"] = cssColor(background);

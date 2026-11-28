@@ -12,12 +12,9 @@ QWidget#LibraryArea, QListView#LibraryList, QListView#LibraryList > QWidget {
 }
 
 QLineEdit#SearchField {
-    min-width: 400px;
-    max-width: 400px;
-    padding: 15px 35px 15px 15px;
+    padding: 6px 6px 6px 14px;
     border: none;
-    border-radius: 10px;
-    background: @searchBg;
+    background: @transparent;
     color: @searchText;
     font-size: 14px;
 }
@@ -310,10 +307,10 @@ QPushButton#ConfirmOk:hover, QPushButton#ConfirmCancel:hover {
 
 QPushButton#PageButton, QPushButton#PageButtonActive {
     min-width: 16px;
-    min-height: 34px;
-    padding: 0px 10px;
-    border-radius: 10px;
-    font-size: 13px;
+    min-height: 28px;
+    padding: 0px 8px;
+    border-radius: 8px;
+    font-size: 12px;
 }
 
 QPushButton#PageButton {

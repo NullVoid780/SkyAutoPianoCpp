@@ -8,8 +8,8 @@
 #include <QWidget>
 
 #include "model/store_item.hpp"
-#include "services/store/store_mapping.hpp"
 #include "model/toast.hpp"
+#include "services/store/store_mapping.hpp"
 
 class QListView;
 class QPushButton;
@@ -18,6 +18,7 @@ class QTimer;
 
 namespace sky {
 
+class IconButton;
 class LibraryService;
 class PlayerController;
 class StateCard;
@@ -29,7 +30,8 @@ class StoreView final : public QWidget {
     Q_OBJECT
 
 public:
-    StoreView(StoreService &store, LibraryService &library, PlayerController &player, QWidget *parent = nullptr);
+    StoreView(StoreService &store, LibraryService &library, PlayerController &player,
+              QWidget *parent = nullptr);
 
     void activate();
     void setQuery(const QString &query);
@@ -59,6 +61,7 @@ private:
     QListView *m_list;
     StateCard *m_state;
     QPushButton *m_retry;
+    IconButton *m_refresh;
     StorePagination *m_pagination;
     QTimer *m_debounce;
 

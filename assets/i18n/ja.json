@@ -779,5 +779,10 @@
   "Version %1 was removed. Your library here is unchanged.": "バージョン %1 を削除しました。こちらのライブラリに変更はありません。",
   "The old version was removed. Your library here is unchanged.": "旧バージョンを削除しました。こちらのライブラリに変更はありません。",
   "Deleted from library, but playlist changes could not be saved.": "ライブラリから削除されましたが、プレイリストの変更を保存できませんでした。",
-  "Deleted from library, but some sheet files could not be removed.": "ライブラリから削除されましたが、一部の楽譜ファイルを削除できませんでした。"
+  "Deleted from library, but some sheet files could not be removed.": "ライブラリから削除されましたが、一部の楽譜ファイルを削除できませんでした。",
+  "Auto-next": "自動次の曲",
+  "Repeat 1": "1曲リピート",
+  "Playback stops after this song ends. Click to enable Auto-next.": "曲の終了後に停止します。クリックで自動次の曲を有効にします。",
+  "Auto-next is on: plays the next song automatically after finishing. Click to switch to Repeat 1.": "自動次の曲がオン：終了後に次の曲を自動で再生します。クリックで1曲リピートに切り替えます。",
+  "Repeat 1 is on: replays this song after finishing. Click to turn off.": "1曲リピートがオン：終了後にこの曲を繰り返し再生します。クリックでオフにします。"
 }

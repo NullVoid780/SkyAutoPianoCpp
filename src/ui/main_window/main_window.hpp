@@ -5,8 +5,8 @@
 
 #include <QWidget>
 
-#include "services/settings/shortcut_service.hpp"
 #include "model/toast.hpp"
+#include "services/settings/shortcut_service.hpp"
 #include "ui/main_window/library_model.hpp"
 
 class QLabel;
@@ -19,6 +19,8 @@ class BulkToolbar;
 class ConfigService;
 class ConfirmPopup;
 class ElevationLayer;
+class ExpandReveal;
+class ExpandableSearch;
 class FavoritesService;
 class IconButton;
 class LibraryService;
@@ -31,8 +33,8 @@ class PlaylistPicker;
 class PlaylistService;
 class PlaylistsView;
 class RecentService;
-class SearchField;
 class SheetActionsMenu;
+class SkyStatusChip;
 class StateCard;
 class StoreService;
 class StoreView;
@@ -99,16 +101,18 @@ private:
     MainWindowServices m_services;
 
     ElevationLayer *m_elevation = nullptr;
-    SearchField *m_search = nullptr;
+    QWidget *m_content = nullptr;
+    QWidget *m_headerBar = nullptr;
+    QLabel *m_heading = nullptr;
+    SkyStatusChip *m_sky = nullptr;
+    ExpandableSearch *m_search = nullptr;
     QStackedWidget *m_pages = nullptr;
     QWidget *m_localPage = nullptr;
-    QWidget *m_headingRow = nullptr;
-    QLabel *m_heading = nullptr;
     PlaylistDetailBar *m_detailBar = nullptr;
-    QWidget *m_bulkEntryRow = nullptr;
+    ExpandReveal *m_detailReveal = nullptr;
     QPushButton *m_bulkToggle = nullptr;
-    QPushButton *m_bulkEntryToggle = nullptr;
     BulkToolbar *m_bulkToolbar = nullptr;
+    ExpandReveal *m_bulkReveal = nullptr;
     LibraryModel *m_model = nullptr;
     StateCard *m_empty = nullptr;
     LibraryView *m_list = nullptr;

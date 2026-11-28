@@ -2,6 +2,7 @@
 
 #include <vector>
 
+#include <QPixmap>
 #include <QWidget>
 
 #include "ui/main_window/library_model.hpp"
@@ -36,12 +37,15 @@ protected:
 private:
     int panelWidth() const;
     int closedX() const;
+    void ensureBackdropCache();
 
     QWidget *m_window;
     QWidget *m_toggle = nullptr;
     QWidget *m_panel;
     std::vector<std::pair<LibraryTab, NavTab *>> m_tabs;
     QPropertyAnimation *m_slide;
+    QPixmap m_backdropCache;
+    qreal m_cacheDpr = 0.0;
     bool m_open = false;
 };
 

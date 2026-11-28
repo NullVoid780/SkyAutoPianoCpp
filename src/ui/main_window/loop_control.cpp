@@ -1,5 +1,6 @@
 #include "ui/main_window/loop_control.hpp"
 
+#include <QFontMetrics>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QMouseEvent>
@@ -8,8 +9,11 @@
 #include <QSlider>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 #include "core/translator.hpp"
 #include "ui/core/hover_tracker.hpp"
+#include "ui/render/font_loader.hpp"
 #include "ui/render/icon_cache.hpp"
 #include "ui/render/paint_utils.hpp"
 #include "ui/theme_manager.hpp"
@@ -18,65 +22,135 @@ namespace sky {
 
 namespace {
 
-constexpr int kGlyph = 16;
-constexpr qreal kOffOpacity = 0.45;
+constexpr int kGlyph = 15;
+constexpr int kHeight = 20;
+constexpr int kIconGap = 5;
+constexpr int kPadX = 4;
 
-QString captionText(int seconds)
-{
+QFont modeFont() {
+    return FontLoader::font(11, QFont::DemiBold);
+}
+
+QString captionText(int seconds) {
     return tr("Delay next: %1s").arg(seconds);
 }
 
 }  // namespace
 
-LoopButton::LoopButton(QWidget *parent) : QWidget(parent), m_hover(new HoverTracker(this, kHoverFastMs))
-{
+LoopButton::LoopButton(QWidget *parent)
+    : QWidget(parent), m_hover(new HoverTracker(this, kHoverFastMs)) {
+    setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     setFixedSize(sizeHint());
     setCursor(Qt::PointingHandCursor);
     setFocusPolicy(Qt::TabFocus);
+    refreshTooltip();
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, [this] { update(); });
 }
 
-void LoopButton::setMode(LoopMode mode)
-{
+QString LoopButton::labelText(LoopMode mode) const {
+    switch (mode) {
+    case LoopMode::All:
+        return tr("Auto-next");
+    case LoopMode::One:
+        return tr("Repeat 1");
+    case LoopMode::Off:
+    default:
+        return tr("Off");
+    }
+}
+
+void LoopButton::refreshTooltip() {
+    switch (m_mode) {
+    case LoopMode::All:
+        setToolTip(tr("Auto-next is on: plays the next song automatically after finishing. Click "
+                      "to switch to Repeat 1."));
+        break;
+    case LoopMode::One:
+        setToolTip(tr("Repeat 1 is on: replays this song after finishing. Click to turn off."));
+        break;
+    case LoopMode::Off:
+    default:
+        setToolTip(tr("Playback stops after this song ends. Click to enable Auto-next."));
+        break;
+    }
+    setAccessibleName(labelText(m_mode));
+}
+
+void LoopButton::setMode(LoopMode mode) {
     m_mode = mode;
+    refreshTooltip();
     update();
 }
 
-void LoopButton::mouseReleaseEvent(QMouseEvent *event)
-{
+QSize LoopButton::sizeHint() const {
+    const QFontMetrics metrics(modeFont());
+    int maxTextWidth = 0;
+    for (LoopMode mode : {LoopMode::Off, LoopMode::All, LoopMode::One}) {
+        maxTextWidth = std::max(maxTextWidth, metrics.horizontalAdvance(labelText(mode)));
+    }
+    return QSize(std::max(54, kPadX * 2 + kGlyph + kIconGap + maxTextWidth), kHeight);
+}
+
+void LoopButton::mouseReleaseEvent(QMouseEvent *event) {
     if (event->button() == Qt::LeftButton && rect().contains(event->position().toPoint())) {
         emit clicked();
     }
 }
 
-void LoopButton::keyPressEvent(QKeyEvent *event)
-{
-    if (event->key() == Qt::Key_Space || event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
+void LoopButton::keyPressEvent(QKeyEvent *event) {
+    if (event->key() == Qt::Key_Space || event->key() == Qt::Key_Return ||
+        event->key() == Qt::Key_Enter) {
         emit clicked();
         return;
     }
     QWidget::keyPressEvent(event);
 }
 
-void LoopButton::paintEvent(QPaintEvent *)
-{
+void LoopButton::paintEvent(QPaintEvent *) {
     const Theme &theme = currentTheme();
+    const bool light = theme.kind == AppTheme::Light;
+    const qreal hover = m_hover->progress();
+
+    QColor color;
+    switch (m_mode) {
+    case LoopMode::All:
+        color = light ? blend(theme.accent.blue600, theme.accent.blue700, hover)
+                      : blend(theme.accent.blue400, theme.accent.sky400, hover);
+        break;
+    case LoopMode::One:
+        color = light ? blend(theme.loopIconHover, theme.accent.ink900, 0.22)
+                      : blend(theme.loopIcon, theme.loopIconHover, hover);
+        break;
+    case LoopMode::Off:
+    default:
+        color = withAlpha(theme.footerText, 0.45 + 0.35 * hover);
+        break;
+    }
+
     QPainter painter(this);
     preparePainter(painter);
-    const QRectF glyph((width() - kGlyph) / 2.0, (height() - kGlyph) / 2.0, kGlyph, kGlyph);
-    const QColor active = blend(theme.loopIcon, theme.loopIconHover, m_hover->progress());
-    const QColor color = m_mode == LoopMode::Off ? withAlpha(active, kOffOpacity + (1.0 - kOffOpacity) * m_hover->progress())
-                                                 : active;
-    const QString icon = m_mode == LoopMode::One ? QStringLiteral("loop-one") : QStringLiteral("loop");
-    painter.drawPixmap(glyph.topLeft(), IconCache::pixmap(icon, kGlyph, color, devicePixelRatioF()));
+    const QString text = labelText(m_mode);
+    const int textWidth = QFontMetrics(modeFont()).horizontalAdvance(text);
+    const int totalWidth = kGlyph + kIconGap + textWidth;
+    const qreal startX = (width() - totalWidth) / 2.0;
+    const QString icon =
+        m_mode == LoopMode::One ? QStringLiteral("loop-one") : QStringLiteral("loop");
+    painter.drawPixmap(QPointF(startX, (height() - kGlyph) / 2.0),
+                       IconCache::pixmap(icon, kGlyph, color, devicePixelRatioF()));
+    painter.setFont(modeFont());
+    painter.setPen(color);
+    painter.drawText(QRectF(startX + kGlyph + kIconGap, 0, textWidth + 2, height()),
+                     Qt::AlignVCenter | Qt::AlignLeft, text);
     if (hasFocus()) {
         painter.setPen(QPen(withAlpha(color, 0.6), 1, Qt::DotLine));
+        painter.setBrush(Qt::NoBrush);
         painter.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 5, 5);
     }
 }
 
 LoopControl::LoopControl(QWidget *parent)
-    : QWidget(parent), m_button(new LoopButton(this)), m_slider(new QSlider(Qt::Horizontal, this)), m_caption(new QLabel(this))
-{
+    : QWidget(parent), m_button(new LoopButton(this)), m_slider(new QSlider(Qt::Horizontal, this)),
+      m_caption(new QLabel(this)) {
     m_slider->setObjectName(QStringLiteral("LoopSlider"));
     m_slider->setRange(0, 5);
     m_slider->setSingleStep(1);
@@ -99,13 +173,11 @@ LoopControl::LoopControl(QWidget *parent)
     });
 }
 
-void LoopControl::setMode(LoopMode mode)
-{
+void LoopControl::setMode(LoopMode mode) {
     m_button->setMode(mode);
 }
 
-void LoopControl::setDelaySeconds(int seconds)
-{
+void LoopControl::setDelaySeconds(int seconds) {
     const QSignalBlocker blocker(m_slider);
     m_slider->setValue(seconds);
     m_caption->setText(captionText(seconds));

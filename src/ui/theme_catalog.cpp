@@ -170,19 +170,39 @@ std::vector<ThemeSection> makeSections()
         },
         PreviewScene::Settings));
     sections.push_back(section(
-        "editor", trNoop("Sheet Editor"), trNoop("The window for editing a song's notes."), "sheet-editor",
+        "editor", trNoop("Sheet Editor"), trNoop("The window for editing a song's notes, in both views."), "sheet-editor",
         {
             slot("editor.window", trNoop("Window background"), [](Theme &t) -> QColor & { return t.windowEditor; }),
+            slot("editor.accent", trNoop("Cursor and selection"), [](Theme &t) -> QColor & { return t.editor.accent; }),
             slot("editor.panel", trNoop("Info panel"), [](Theme &t) -> QColor & { return t.editor.metaFill; }),
-            slot("editor.grid", trNoop("Grid lines"), [](Theme &t) -> QColor & { return t.gridColor; }),
-            slot("editor.dot", trNoop("Grid dots"), [](Theme &t) -> QColor & { return t.dotColor; }),
-            slot("editor.note", trNoop("Notes"), [](Theme &t) -> QColor & { return t.gridNoteColor; }),
-            slot("editor.hover", trNoop("Hovered cell"), [](Theme &t) -> QColor & { return t.gridHoverColor; }),
-            slot("editor.active", trNoop("Active cell"), [](Theme &t) -> QColor & { return t.activeColor; }),
             slot("editor.export", trNoop("Export button"), [](Theme &t) -> QColor & { return t.editor.exportFill; },
                  [](Theme &t, const QColor &c) { t.editor.exportHoverFill = hoverShade(c); }),
         },
         PreviewScene::Editor));
+    sections.push_back(section(
+        "editorSimple", trNoop("Simple View"), trNoop("Tiles laid out like Sky's keyboard, and the key pad."), "grid-3x3-gap",
+        {
+            slot("editor.grid", trNoop("Tiles and keys"), [](Theme &t) -> QColor & { return t.gridColor; },
+                 [](Theme &t, const QColor &) { deriveEditorTimeline(t); }),
+            slot("editor.hover", trNoop("Hovered tile"), [](Theme &t) -> QColor & { return t.gridHoverColor; }),
+            slot("editor.dot", trNoop("Empty key dots"), [](Theme &t) -> QColor & { return t.dotColor; }),
+            slot("editor.note", trNoop("Plain notes"), [](Theme &t) -> QColor & { return t.gridNoteColor; }),
+            slot("editor.active", trNoop("Pressed key"), [](Theme &t) -> QColor & { return t.activeColor; }),
+        },
+        PreviewScene::Editor));
+    sections.push_back(section(
+        "editorTimeline", trNoop("Advanced View"), trNoop("The timeline with one row per key."), "bar-chart-steps",
+        {
+            slot("editor.timeline", trNoop("Track"), [](Theme &t) -> QColor & { return t.editor.timelineFill; }),
+            slot("editor.timelineStripe", trNoop("Every other bar"), [](Theme &t) -> QColor & { return t.editor.timelineStripe; }),
+            slot("editor.timelineLine", trNoop("Bar lines"), [](Theme &t) -> QColor & { return t.editor.timelineLine; }),
+            slot("editor.timelineOctave", trNoop("Octave rows"), [](Theme &t) -> QColor & { return t.editor.timelineOctave; }),
+            slot("editor.timelineRuler", trNoop("Ruler and key labels"), [](Theme &t) -> QColor & { return t.editor.timelineRuler; }),
+            slot("editor.noteTop", trNoop("Top row notes"), [](Theme &t) -> QColor & { return t.editor.noteTop; }),
+            slot("editor.noteMiddle", trNoop("Middle row notes"), [](Theme &t) -> QColor & { return t.editor.noteMiddle; }),
+            slot("editor.noteBottom", trNoop("Bottom row notes"), [](Theme &t) -> QColor & { return t.editor.noteBottom; }),
+        },
+        PreviewScene::Timeline));
     return sections;
 }
 
@@ -208,6 +228,7 @@ std::vector<QuickColorSet> makeQuickColorSets()
 {
     const auto same = [](const QColor &c) { return c; };
     const auto soft = [](qreal alpha) { return [alpha](const QColor &c) { return withAlpha(c, alpha); }; };
+    const auto stripe = [](const QColor &c) { return c.lightnessF() < 0.5 ? c.lighter(112) : c.darker(106); };
     std::vector<QuickColorSet> sets;
     sets.push_back(quickSet(PreviewScene::Main, trNoop("Song List"), trNoop("Pick these five and the rest of the app follows."),
                             makeQuickColors()));
@@ -242,16 +263,29 @@ std::vector<QuickColorSet> makeQuickColorSets()
          quick("settingsSwitches", trNoop("Switches and Save"), trNoop("Switches that are on, and the Save button."), "settings.switch",
                {{"settings.switch", same}, {"settings.save", same}})}));
     sets.push_back(quickSet(
-        PreviewScene::Editor, trNoop("Sheet Editor"), trNoop("The main colors of the window for editing notes."),
+        PreviewScene::Editor, trNoop("Simple View"), trNoop("The main colors of the editor's Simple view."),
         {quick("editorBackground", trNoop("Background"), trNoop("Behind the notes and the key pad."), "editor.window",
                {{"editor.window", same}}),
-         quick("editorCells", trNoop("Cells"), trNoop("The boxes for each moment, and the keys."), "editor.grid",
+         quick("editorCells", trNoop("Tiles and keys"), trNoop("The tile for each moment, and the key pad."), "editor.grid",
                {{"editor.grid", same}}),
-         quick("editorNotes", trNoop("Notes"), trNoop("The squares for keys that play."), "editor.note", {{"editor.note", same}}),
-         quick("editorHighlights", trNoop("Highlighted cells"), trNoop("The cell under the mouse and the chosen one."), "editor.active",
-               {{"editor.active", same}, {"editor.hover", soft(0.7)}}),
+         quick("editorAccent", trNoop("Cursor and selection"), trNoop("The chosen tile, the playhead and selections."),
+               "editor.accent", {{"editor.accent", same}, {"editor.hover", soft(0.18)}}),
+         quick("editorNotes", trNoop("Plain notes"), trNoop("Notes when you pick Plain notes."), "editor.note",
+               {{"editor.note", same}}),
          quick("editorPanel", trNoop("Info panel"), trNoop("The box with the song name and BPM."), "editor.panel",
                {{"editor.panel", same}})}));
+    sets.push_back(quickSet(
+        PreviewScene::Timeline, trNoop("Advanced View"), trNoop("The main colors of the editor's timeline."),
+        {quick("timelineTrack", trNoop("Track"), trNoop("Behind the notes, with a soft stripe on every other bar."),
+               "editor.timeline", {{"editor.timeline", same}, {"editor.timelineStripe", stripe}}),
+         quick("timelineLines", trNoop("Bar lines"), trNoop("The lines between bars, beats and keys."), "editor.timelineLine",
+               {{"editor.timelineLine", same}}),
+         quick("timelineTop", trNoop("Top row notes"), trNoop("Notes for the keys Y to P."), "editor.noteTop",
+               {{"editor.noteTop", same}}),
+         quick("timelineMiddle", trNoop("Middle row notes"), trNoop("Notes for the keys H to the semicolon."),
+               "editor.noteMiddle", {{"editor.noteMiddle", same}}),
+         quick("timelineBottom", trNoop("Bottom row notes"), trNoop("Notes for the keys N to the slash."),
+               "editor.noteBottom", {{"editor.noteBottom", same}})}));
     return sets;
 }
 
@@ -267,7 +301,7 @@ std::vector<QuickColor> makeQuickColors()
                           {"drawer.activeStart", same},
                           {"card.selected", same},
                           {"popup.menuHover", same},
-                          {"editor.note", same},
+                          {"editor.accent", same},
                           {"settings.switch", same}}));
     list.push_back(quick("background", trNoop("Background"), trNoop("Behind the song list, Settings and the editor."), "main.window",
                          {{"main.window", same},
@@ -331,14 +365,15 @@ std::vector<ThemeDefinition> makeBuiltIns()
          {"footer.speedFill", "#e3e6ff"},  {"footer.speedText", "#2a2f5c"}, {"drawer.fill", "#f6f7ff"},
          {"drawer.activeStart", "#6366f1"}, {"settings.content", "#f6f7ff"},
          {"settings.sidebar", "#ffffff"},  {"settings.card", "#eef0ff"},   {"settings.cardBorder", "#d9ddff"},
-         {"editor.note", "#5b5fe0"}},
+         {"editor.accent", "#5b5fe0"}},
         {{"app.surface", "#141a2e"},       {"app.text", "#c7d2fe"},        {"app.accent", "#818cf8"},
          {"main.window", "#0f1424"},       {"main.searchFill", "#1b2340"}, {"card.fill", "#18203a"},
          {"card.edge", "#0b0f1c"},         {"footer.fill", "#121933"},     {"footer.edge", "#0b0f1c"},
          {"footer.track", "#3a4470"},      {"footer.played", "#818cf8"},   {"footer.handle", "#a5b4fc"},
          {"footer.speedFill", "#1b2340"},  {"drawer.fill", "#121933"},     {"drawer.activeStart", "#6366f1"},
          {"popup.menuFill", "#18203a"},  {"settings.content", "#141a2e"},
-         {"settings.sidebar", "#121933"},  {"settings.card", "#18203a"},   {"editor.window", "#141a2e"}}));
+         {"settings.sidebar", "#121933"},  {"settings.card", "#18203a"},   {"editor.window", "#141a2e"},
+         {"editor.accent", "#818cf8"}}));
     themes.push_back(preset(
         "builtin-forest", trNoop("Green"),
         {{"app.surface", "#f6faf6"},       {"app.text", "#24402c"},        {"app.accent", "#2f8a4a"},
@@ -349,7 +384,7 @@ std::vector<ThemeDefinition> makeBuiltIns()
          {"footer.handle", "#1f6e38"},     {"footer.speedFill", "#e0efe3"}, {"footer.speedText", "#24402c"},
          {"drawer.fill", "#f6faf6"},       {"drawer.activeStart", "#3f8f55"}, 
          {"settings.content", "#f6faf6"},  {"settings.sidebar", "#ffffff"}, {"settings.card", "#eef6ef"},
-         {"settings.cardBorder", "#cfe5d4"}, {"editor.note", "#2f8a4a"}},
+         {"settings.cardBorder", "#cfe5d4"}, {"editor.accent", "#2f8a4a"}},
         {{"app.surface", "#17201b"},       {"app.text", "#c8dccb"},        {"app.accent", "#6fbf73"},
          {"main.window", "#121a15"},       {"main.searchFill", "#1d2921"}, {"card.fill", "#1b261f"},
          {"card.edge", "#0c120e"},         {"card.author", "#7dd3c0"},     {"footer.fill", "#16201a"},
@@ -357,7 +392,8 @@ std::vector<ThemeDefinition> makeBuiltIns()
          {"footer.handle", "#9be09f"},     {"footer.speedFill", "#1d2921"}, {"drawer.fill", "#16201a"},
          {"drawer.activeStart", "#3f8f55"}, {"popup.menuFill", "#1b261f"},
          {"settings.content", "#17201b"},  {"settings.sidebar", "#16201a"}, {"settings.card", "#1b261f"},
-         {"editor.window", "#17201b"}}));
+         {"editor.window", "#17201b"},
+         {"editor.accent", "#6fbf73"}}));
     themes.push_back(preset(
         "builtin-sunset", trNoop("Orange"),
         {{"app.surface", "#fff8f3"},       {"app.text", "#4a2c2a"},        {"app.accent", "#e8643c"},
@@ -368,14 +404,15 @@ std::vector<ThemeDefinition> makeBuiltIns()
          {"footer.speedFill", "#ffe4d4"},  {"footer.speedText", "#4a2c2a"}, {"drawer.fill", "#fff8f3"},
          {"drawer.activeStart", "#ff6b6b"}, {"settings.content", "#fff8f3"},
          {"settings.sidebar", "#ffffff"},  {"settings.card", "#fff1e8"},   {"settings.cardBorder", "#ffd3bd"},
-         {"editor.note", "#e8643c"}},
+         {"editor.accent", "#e8643c"}},
         {{"app.surface", "#221a26"},       {"app.text", "#f3d9c9"},        {"app.accent", "#ff8a5c"},
          {"main.window", "#1c1520"},       {"main.searchFill", "#2c2130"}, {"card.fill", "#2a1f2e"},
          {"card.edge", "#120c14"},         {"footer.fill", "#241b28"},     {"footer.edge", "#120c14"},
          {"footer.track", "#5a4552"},      {"footer.played", "#ff8a5c"},   {"footer.handle", "#ffb38a"},
          {"footer.speedFill", "#2c2130"},  {"drawer.fill", "#241b28"},     {"drawer.activeStart", "#ff6b6b"},
          {"popup.menuFill", "#2a1f2e"},  {"settings.content", "#221a26"},
-         {"settings.sidebar", "#241b28"},  {"settings.card", "#2a1f2e"},   {"editor.window", "#221a26"}}));
+         {"settings.sidebar", "#241b28"},  {"settings.card", "#2a1f2e"},   {"editor.window", "#221a26"},
+         {"editor.accent", "#ff8a5c"}}));
     themes.push_back(preset(
         "builtin-sakura", trNoop("Pink"),
         {{"app.surface", "#fff7fa"},       {"app.text", "#5b3a4a"},        {"app.accent", "#e86a9a"},
@@ -386,7 +423,7 @@ std::vector<ThemeDefinition> makeBuiltIns()
          {"footer.speedFill", "#fde4ee"},  {"footer.speedText", "#5b3a4a"}, {"drawer.fill", "#fff7fa"},
          {"drawer.activeStart", "#f07aa8"}, {"settings.content", "#fff7fa"},
          {"settings.sidebar", "#ffffff"},  {"settings.card", "#fff0f5"},   {"settings.cardBorder", "#f9cfdf"},
-         {"editor.note", "#d94f86"}},
+         {"editor.accent", "#d94f86"}},
         {{"app.surface", "#261a21"},       {"app.text", "#f5d5e3"},        {"app.accent", "#f472b6"},
          {"main.window", "#1e141a"},       {"main.searchFill", "#2f2029"}, {"card.fill", "#2c1d26"},
          {"card.edge", "#140c11"},         {"footer.fill", "#241820"},     {"footer.edge", "#140c11"},
@@ -394,7 +431,7 @@ std::vector<ThemeDefinition> makeBuiltIns()
          {"footer.speedFill", "#2f2029"},  {"drawer.fill", "#241820"},     {"drawer.activeStart", "#f07aa8"},
          {"popup.menuFill", "#2c1d26"},  {"settings.content", "#261a21"},
          {"settings.sidebar", "#241820"},  {"settings.card", "#2c1d26"},   {"editor.window", "#261a21"},
-         {"editor.note", "#f472b6"}}));
+         {"editor.accent", "#f472b6"}}));
     themes.push_back(preset(
         "builtin-ocean", trNoop("Blue"),
         {{"app.surface", "#f5fbff"},       {"app.text", "#1f3b57"},        {"app.accent", "#1e88c8"},
@@ -404,7 +441,7 @@ std::vector<ThemeDefinition> makeBuiltIns()
          {"footer.handle", "#0f6aa3"},     {"footer.speedFill", "#dceefa"}, {"footer.speedText", "#1f3b57"},
          {"drawer.activeStart", "#1e88c8"}, {"settings.content", "#f5fbff"},
          {"settings.sidebar", "#ffffff"},  {"settings.card", "#eef7fd"},   {"settings.cardBorder", "#cfe6f5"},
-         {"editor.note", "#1e88c8"}},
+         {"editor.accent", "#1e88c8"}},
         {{"app.surface", "#0f1d2b"},       {"app.text", "#cfe3f5"},        {"app.accent", "#38a3e0"},
          {"main.window", "#0b1622"},       {"main.searchFill", "#142636"}, {"card.fill", "#13253a"},
          {"card.edge", "#071019"},         {"footer.fill", "#0f2131"},     {"footer.edge", "#071019"},
@@ -412,7 +449,7 @@ std::vector<ThemeDefinition> makeBuiltIns()
          {"footer.speedFill", "#142636"},  {"drawer.fill", "#0f2131"},     {"drawer.activeStart", "#1e88c8"},
          {"popup.menuFill", "#13253a"},  {"settings.content", "#0f1d2b"},
          {"settings.sidebar", "#0f2131"},  {"settings.card", "#13253a"},   {"editor.window", "#0f1d2b"},
-         {"editor.note", "#38a3e0"}}));
+         {"editor.accent", "#38a3e0"}}));
     themes.push_back(preset(
         "builtin-paper", trNoop("Black and White"),
         {{"app.surface", "#ffffff"},       {"app.text", "#111111"},        {"app.accent", "#111111"},
@@ -423,7 +460,8 @@ std::vector<ThemeDefinition> makeBuiltIns()
          {"footer.played", "#111111"},     {"footer.handle", "#111111"},   {"footer.play", "#111111"},
          {"footer.skip", "#555555"},       {"footer.loop", "#111111"},     {"footer.speedFill", "#efefef"},
          {"footer.speedText", "#111111"},  {"drawer.activeStart", "#333333"}, 
-         {"settings.content", "#ffffff"},  {"settings.card", "#fafafa"},   {"editor.note", "#111111"}},
+         {"settings.content", "#ffffff"},  {"settings.card", "#fafafa"},   {"editor.note", "#111111"},
+         {"editor.accent", "#111111"}},
         {{"app.surface", "#111111"},       {"app.text", "#eeeeee"},        {"app.accent", "#8a8a8a"},
          {"main.window", "#0a0a0a"},       {"main.searchFill", "#1c1c1c"}, {"main.searchText", "#eeeeee"},
          {"main.searchIcon", "#aaaaaa"},   {"card.fill", "#141414"},       {"card.edge", "#333333"},
@@ -434,7 +472,8 @@ std::vector<ThemeDefinition> makeBuiltIns()
          {"footer.speedFill", "#1c1c1c"},  {"footer.speedText", "#eeeeee"}, {"drawer.fill", "#111111"},
          {"drawer.activeStart", "#444444"}, {"popup.menuFill", "#141414"},
          {"settings.content", "#111111"},  {"settings.sidebar", "#0a0a0a"}, {"settings.card", "#141414"},
-         {"editor.window", "#111111"},     {"editor.note", "#ffffff"}}));
+         {"editor.window", "#111111"},     {"editor.note", "#ffffff"},
+         {"editor.accent", "#ffffff"}}));
     return themes;
 }
 

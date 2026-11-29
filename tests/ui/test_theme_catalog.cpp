@@ -104,7 +104,7 @@ TEST_CASE("color text round-trips with and without opacity")
 
 TEST_CASE("quick colors fill every part they cover and reset cleanly")
 {
-    REQUIRE(quickColorSets().size() == 5);
+    REQUIRE(quickColorSets().size() == 6);
     QSet<int> scenes;
     QSet<QString> ids;
     std::vector<const QuickColor *> all;

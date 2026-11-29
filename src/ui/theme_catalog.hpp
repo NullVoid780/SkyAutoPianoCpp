@@ -12,7 +12,7 @@
 
 namespace sky {
 
-enum class PreviewScene { Main, Popups, Alerts, Settings, Editor };
+enum class PreviewScene { Main, Popups, Alerts, Settings, Editor, Timeline };
 
 struct ThemeSlot {
     QString id;

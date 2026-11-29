@@ -13,12 +13,14 @@
 #include <QScrollBar>
 #include <QSignalBlocker>
 #include <QTimer>
+#include <QVariantAnimation>
 
 #include <algorithm>
 
 #include "core/translator.hpp"
 #include "ui/controllers/theme_controller.hpp"
 #include "services/settings/theme_library_service.hpp"
+#include "ui/core/easing.hpp"
 #include "ui/core/hover_tracker.hpp"
 #include "ui/render/font_loader.hpp"
 #include "ui/render/icon_cache.hpp"
@@ -56,6 +58,9 @@ constexpr int kStickyPadding = 14;
 constexpr int kCompactBelowWidth = 640;
 constexpr qreal kPreviewAspect = 0.56;
 constexpr int kTabsHeight = 26;
+constexpr int kTabFontPx = 11;
+constexpr int kTabMinFontPx = 8;
+constexpr qreal kTabTextPadding = 8;
 
 QLabel *label(const QString &text, const char *objectName, QWidget *parent)
 {
@@ -89,22 +94,44 @@ QStringList targetIds(const QuickColor &quick)
 
 class PreviewTabs final : public QWidget {
 public:
-    explicit PreviewTabs(QWidget *parent) : QWidget(parent)
+    explicit PreviewTabs(QWidget *parent) : QWidget(parent), m_reveal(new QVariantAnimation(this))
     {
         setFixedHeight(kTabsHeight);
         setCursor(Qt::PointingHandCursor);
         setMouseTracking(true);
+        m_reveal->setDuration(kHeaderExpandMs);
+        m_reveal->setEasingCurve(easingCurve(Easing::EaseOut));
+        connect(m_reveal, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
+            m_revealed = value.toReal();
+            syncHeight();
+        });
         connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, [this] { update(); });
     }
 
     std::function<void(PreviewScene)> onPicked;
+    std::function<void()> onHeightChanged;
 
     void setCurrent(PreviewScene scene)
     {
-        if (scene != m_current) {
-            m_current = scene;
-            update();
+        if (scene == m_current) {
+            return;
         }
+        m_current = scene;
+        if (isEditorScene(scene)) {
+            m_editorScene = scene;
+        }
+        const qreal target = isEditorScene(scene) ? 1.0 : 0.0;
+        if (!isVisible()) {
+            m_reveal->stop();
+            m_revealed = target;
+            syncHeight();
+        } else if (m_reveal->endValue().toReal() != target || m_reveal->state() != QAbstractAnimation::Running) {
+            m_reveal->stop();
+            m_reveal->setStartValue(m_revealed);
+            m_reveal->setEndValue(target);
+            m_reveal->start();
+        }
+        update();
     }
 
 protected:
@@ -113,13 +140,12 @@ protected:
         const Theme &theme = currentTheme();
         QPainter painter(this);
         preparePainter(painter);
-        const QRectF frame = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-        paintPill(painter, frame, theme.settings.subtleFill);
-        const QFont font = FontLoader::font(11, QFont::DemiBold);
-        painter.setFont(font);
+        painter.setFont(fittedFont());
+        paintPill(painter, mainRect().adjusted(0.5, 0.5, -0.5, -0.5), theme.settings.subtleFill);
+        const int picked = isEditorScene(m_current) ? kEditorTab : static_cast<int>(m_current);
         for (int i = 0; i < kCount; ++i) {
             const QRectF segment = segmentRect(i);
-            const bool current = static_cast<int>(m_current) == i;
+            const bool current = picked == i;
             if (current) {
                 paintPill(painter, segment.adjusted(2, 2, -2, -2), theme.hoverColor);
             } else if (i == m_hover) {
@@ -129,6 +155,28 @@ protected:
                                        : theme.fontColor;
             painter.setPen(ink);
             painter.drawText(segment, Qt::AlignCenter, label(i));
+        }
+        if (m_revealed <= 0.0) {
+            return;
+        }
+
+        painter.setOpacity(m_revealed);
+        painter.translate(0, -(1.0 - m_revealed) * kSubSlide);
+        painter.setFont(FontLoader::font(kSubFontPx, QFont::DemiBold));
+        const QRectF track = subRect();
+        painter.setPen(QPen(theme.settings.cardBorder, 1));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawPath(roundedPath(track.adjusted(0.5, 0.5, -0.5, -0.5), track.height() / 2));
+        for (int i = 0; i < kSubCount; ++i) {
+            const QRectF segment = subSegmentRect(i);
+            const bool current = m_current == subScene(i);
+            if (current) {
+                paintPill(painter, segment.adjusted(2, 2, -2, -2), withAlpha(theme.hoverColor, 0.18));
+            } else if (m_hover == kSubHoverBase + i) {
+                paintPill(painter, segment.adjusted(2, 2, -2, -2), theme.settings.subtleHoverFill);
+            }
+            painter.setPen(current ? theme.hoverColor : withAlpha(theme.fontColor, 0.8));
+            painter.drawText(segment, Qt::AlignCenter, subLabel(i));
         }
     }
 
@@ -150,25 +198,92 @@ protected:
     void mousePressEvent(QMouseEvent *event) override
     {
         const int index = indexAt(event->position());
-        if (index >= 0 && onPicked) {
+        if (index < 0 || !onPicked) {
+            return;
+        }
+        if (index >= kSubHoverBase) {
+            onPicked(subScene(index - kSubHoverBase));
+        } else if (index == kEditorTab) {
+            onPicked(m_editorScene);
+        } else {
             onPicked(static_cast<PreviewScene>(index));
         }
     }
 
 private:
     static constexpr int kCount = 5;
+    static constexpr int kSubCount = 2;
+    static constexpr int kEditorTab = 4;
+    static constexpr int kSubHoverBase = 100;
+    static constexpr int kSubGap = 6;
+    static constexpr int kSubHeight = 24;
+    static constexpr int kSubFontPx = 11;
+    static constexpr qreal kSubSlide = 4;
+    static constexpr qreal kSubMaxWidth = 220;
+
+    static bool isEditorScene(PreviewScene scene)
+    {
+        return scene == PreviewScene::Editor || scene == PreviewScene::Timeline;
+    }
+
+    static PreviewScene subScene(int index) { return index == 0 ? PreviewScene::Editor : PreviewScene::Timeline; }
 
     static QString label(int index)
     {
-        static const QString labels[kCount] = {tr("Songs"), tr("Menus"), tr("Alerts"),
-                                               tr("Settings"), tr("Editor")};
+        static const QString labels[kCount] = {tr("Songs"), tr("Menus"), tr("Alerts"), tr("Settings"), tr("Editor")};
         return labels[index];
     }
+
+    static QString subLabel(int index) { return index == 0 ? tr("Simple") : tr("Advanced"); }
+
+    void syncHeight()
+    {
+        const int height = kTabsHeight + qRound((kSubGap + kSubHeight) * m_revealed);
+        if (height != this->height()) {
+            setFixedHeight(height);
+            if (onHeightChanged) {
+                onHeightChanged();
+            }
+        }
+        update();
+    }
+
+    QFont fittedFont() const
+    {
+        const qreal room = static_cast<qreal>(width()) / kCount - kTabTextPadding;
+        for (int size = kTabFontPx; size > kTabMinFontPx; --size) {
+            const QFont font = FontLoader::font(size, QFont::DemiBold);
+            const QFontMetricsF metrics(font);
+            bool fits = true;
+            for (int i = 0; i < kCount && fits; ++i) {
+                fits = metrics.horizontalAdvance(label(i)) <= room;
+            }
+            if (fits) {
+                return font;
+            }
+        }
+        return FontLoader::font(kTabMinFontPx, QFont::DemiBold);
+    }
+
+    QRectF mainRect() const { return QRectF(0, 0, width(), kTabsHeight); }
 
     QRectF segmentRect(int index) const
     {
         const qreal width = static_cast<qreal>(this->width()) / kCount;
-        return QRectF(index * width, 0, width, height());
+        return QRectF(index * width, 0, width, kTabsHeight);
+    }
+
+    QRectF subRect() const
+    {
+        const qreal width = std::min<qreal>(kSubMaxWidth, this->width());
+        return QRectF((this->width() - width) / 2, kTabsHeight + kSubGap, width, kSubHeight);
+    }
+
+    QRectF subSegmentRect(int index) const
+    {
+        const QRectF track = subRect();
+        const qreal width = track.width() / kSubCount;
+        return QRectF(track.left() + index * width, track.top(), width, track.height());
     }
 
     int indexAt(const QPointF &point) const
@@ -178,10 +293,20 @@ private:
                 return i;
             }
         }
+        if (m_revealed >= 1.0) {
+            for (int i = 0; i < kSubCount; ++i) {
+                if (subSegmentRect(i).contains(point)) {
+                    return kSubHoverBase + i;
+                }
+            }
+        }
         return -1;
     }
 
+    QVariantAnimation *m_reveal;
     PreviewScene m_current = PreviewScene::Main;
+    PreviewScene m_editorScene = PreviewScene::Editor;
+    qreal m_revealed = 0;
     int m_hover = -1;
 };
 
@@ -610,6 +735,7 @@ ThemeBuilder::ThemeBuilder(ThemeController &themes, QWidget *parent)
         m_hovered.reset();
         pinFocus(Focus{scene, {}, {}});
     };
+    m_sticky->tabs()->onHeightChanged = [this] { placeSticky(); };
 
     connect(back, &QAbstractButton::clicked, this, &ThemeBuilder::requestClose);
     connect(cancelButton, &QAbstractButton::clicked, this, &ThemeBuilder::requestClose);

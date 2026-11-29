@@ -13,7 +13,7 @@ inline constexpr int kKeysPerPadRow = 5;
 
 inline QColor keyAccentColor()
 {
-    return QColor(0x3B, 0x82, 0xF6);
+    return currentTheme().editor.accent;
 }
 
 inline bool &colorfulNotesSetting()
@@ -32,18 +32,14 @@ inline void setColorfulNotes(bool colorful)
     colorfulNotesSetting() = colorful;
 }
 
-inline bool darkSurface()
-{
-    return currentTheme().background.lightnessF() < 0.5;
-}
-
 inline QColor keyNoteColor(int key, bool colorful)
 {
+    const Theme &theme = currentTheme();
     if (!colorful) {
-        return darkSurface() ? QColor(0xE5, 0xE7, 0xEB) : QColor(0x33, 0x41, 0x55);
+        return theme.gridNoteColor;
     }
-    static const std::array<QColor, 3> colors = {QColor(0x3B, 0x82, 0xF6), QColor(0x16, 0xA3, 0x4A),
-                                                 QColor(0x93, 0x5B, 0xE8)};
+    const std::array<QColor, 3> colors = {theme.editor.noteTop, theme.editor.noteMiddle,
+                                          theme.editor.noteBottom};
     return colors[static_cast<std::size_t>(std::clamp(key / kKeysPerPadRow, 0, 2))];
 }
 

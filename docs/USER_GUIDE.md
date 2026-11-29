@@ -236,9 +236,10 @@ For more looks, open **Settings → Themes**:
   the app that belongs with it, and the whole app changes as you go. Opacity is supported.
 - **Live Preview:** A small picture of the app in light and dark sits beside the builder and stays
   in view while you scroll. Its tabs switch between the song list, menus, alerts, Settings and the
-  sheet editor. Point at a color, or open a section, and the preview jumps to the right screen and
-  lights up the part that color paints. **Quick Colors** follow the screen too: on the Editor tab
-  they become the editor's five main colors, on Settings the Settings window's, and so on.
+  sheet editor. Under **Editor**, a small **Simple | Advanced** switch picks which editor view it
+  shows. Point at a color, or open a section, and the preview jumps to the right screen and lights
+  up the part that color paints. **Quick Colors** follow the screen too: on the Editor tab they
+  become the five main colors of that editor view, on Settings the Settings window's, and so on.
 - **Fine-tuning:** Under **All Colors**, open a section (song cards, player bar, menu drawer and so
   on) to change a single part. Each section shows how many of its colors you changed from the theme
   you started with.

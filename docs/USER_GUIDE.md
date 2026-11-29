@@ -34,10 +34,13 @@ The menu (☰) switches between **All Songs**, **Favorite**, **Playlists**, **Re
 
 ## Adding songs
 
-There are three ways:
+There are four ways:
 
 - Click **+** in the bottom-right corner and pick one or more sheet files (`.json`, `.txt`,
   `.skysheet`, `.mid`, `.midi`).
+- Drag sheet files, or a folder of them, from File Explorer onto the app window and let go. The
+  window shows how many sheets it will add. Files in other formats are skipped, and your original
+  files are copied, never moved.
 - Open **Store** from the menu, find a song and download it.
 - Copy everything from the original Electron app with **Settings → General → Import Previous
   Songs**.

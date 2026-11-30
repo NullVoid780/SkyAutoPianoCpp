@@ -53,6 +53,8 @@ QString LoopButton::labelText(LoopMode mode) const {
         return tr("Auto-next");
     case LoopMode::One:
         return tr("Repeat 1");
+    case LoopMode::Shuffle:
+        return tr("Shuffle");
     case LoopMode::Off:
     default:
         return tr("Off");
@@ -66,7 +68,12 @@ void LoopButton::refreshTooltip() {
                       "to switch to Repeat 1."));
         break;
     case LoopMode::One:
-        setToolTip(tr("Repeat 1 is on: replays this song after finishing. Click to turn off."));
+        setToolTip(tr("Repeat 1 is on: replays this song after finishing. Click to switch to "
+                      "Shuffle."));
+        break;
+    case LoopMode::Shuffle:
+        setToolTip(tr("Shuffle is on: plays a random song from the current list after "
+                      "finishing. Click to turn off."));
         break;
     case LoopMode::Off:
     default:
@@ -85,7 +92,7 @@ void LoopButton::setMode(LoopMode mode) {
 QSize LoopButton::sizeHint() const {
     const QFontMetrics metrics(modeFont());
     int maxTextWidth = 0;
-    for (LoopMode mode : {LoopMode::Off, LoopMode::All, LoopMode::One}) {
+    for (LoopMode mode : {LoopMode::Off, LoopMode::All, LoopMode::One, LoopMode::Shuffle}) {
         maxTextWidth = std::max(maxTextWidth, metrics.horizontalAdvance(labelText(mode)));
     }
     return QSize(std::max(54, kPadX * 2 + kGlyph + kIconGap + maxTextWidth), kHeight);
@@ -121,6 +128,10 @@ void LoopButton::paintEvent(QPaintEvent *) {
         color = light ? blend(theme.loopIconHover, theme.accent.ink900, 0.22)
                       : blend(theme.loopIcon, theme.loopIconHover, hover);
         break;
+    case LoopMode::Shuffle:
+        color = light ? blend(theme.accent.green600, theme.accent.green700, hover)
+                      : blend(theme.accent.emerald500, theme.accent.emerald400, hover);
+        break;
     case LoopMode::Off:
     default:
         color = withAlpha(theme.footerText, 0.45 + 0.35 * hover);
@@ -133,8 +144,9 @@ void LoopButton::paintEvent(QPaintEvent *) {
     const int textWidth = QFontMetrics(modeFont()).horizontalAdvance(text);
     const int totalWidth = kGlyph + kIconGap + textWidth;
     const qreal startX = (width() - totalWidth) / 2.0;
-    const QString icon =
-        m_mode == LoopMode::One ? QStringLiteral("loop-one") : QStringLiteral("loop");
+    const QString icon = m_mode == LoopMode::One       ? QStringLiteral("loop-one")
+                         : m_mode == LoopMode::Shuffle ? QStringLiteral("shuffle")
+                                                       : QStringLiteral("loop");
     painter.drawPixmap(QPointF(startX, (height() - kGlyph) / 2.0),
                        IconCache::pixmap(icon, kGlyph, color, devicePixelRatioF()));
     painter.setFont(modeFont());

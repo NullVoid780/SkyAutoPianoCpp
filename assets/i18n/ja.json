@@ -782,7 +782,9 @@
   "Deleted from library, but some sheet files could not be removed.": "ライブラリから削除されましたが、一部の楽譜ファイルを削除できませんでした。",
   "Auto-next": "自動次の曲",
   "Repeat 1": "1曲リピート",
+  "Shuffle": "シャッフル",
   "Playback stops after this song ends. Click to enable Auto-next.": "曲の終了後に停止します。クリックで自動次の曲を有効にします。",
   "Auto-next is on: plays the next song automatically after finishing. Click to switch to Repeat 1.": "自動次の曲がオン：終了後に次の曲を自動で再生します。クリックで1曲リピートに切り替えます。",
-  "Repeat 1 is on: replays this song after finishing. Click to turn off.": "1曲リピートがオン：終了後にこの曲を繰り返し再生します。クリックでオフにします。"
+  "Repeat 1 is on: replays this song after finishing. Click to switch to Shuffle.": "1曲リピートがオン：終了後にこの曲を繰り返し再生します。クリックでシャッフルに切り替えます。",
+  "Shuffle is on: plays a random song from the current list after finishing. Click to turn off.": "シャッフルがオン：終了後に現在のリストからランダムな曲を再生します。クリックでオフにします。"
 }

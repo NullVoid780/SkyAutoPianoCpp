@@ -1,5 +1,6 @@
 #include "ui/controllers/player_controller.hpp"
 
+#include <QRandomGenerator>
 #include <QTimer>
 
 #include <algorithm>
@@ -164,6 +165,9 @@ void PlayerController::onStopped(bool manual) {
         m_loopTimer->start(delayMs);
     } else if (m_loopMode == LoopMode::One) {
         m_loopTimer->start(delayMs);
+    } else if (m_loopMode == LoopMode::Shuffle) {
+        advanceRandom();
+        m_loopTimer->start(delayMs);
     }
 }
 
@@ -229,14 +233,51 @@ void PlayerController::next() {
     });
 }
 
+int PlayerController::randomNeighbour() const {
+    const int size = m_library.size();
+    if (size == 0 || !m_visible) {
+        return -1;
+    }
+    std::vector<int> pool;
+    for (const int index : m_visible()) {
+        if (index >= 0 && index < size && index != m_target.index) {
+            pool.push_back(index);
+        }
+    }
+    if (pool.empty()) {
+        return -1;
+    }
+    const quint32 pick = QRandomGenerator::global()->bounded(static_cast<quint32>(pool.size()));
+    return pool.at(static_cast<std::size_t>(pick));
+}
+
+void PlayerController::advanceRandom() {
+    if (m_target.kind != PlaybackTarget::Kind::Local) {
+        return;
+    }
+    const int index = randomNeighbour();
+    if (index < 0) {
+        return;
+    }
+    selectLocal(index, true, [this] {
+        if (!m_playing) {
+            return;
+        }
+        togglePlay();
+        setPosition(0);
+        m_loopTimer->start(static_cast<int>(loopDelaySeconds() * 1000));
+    });
+}
+
 void PlayerController::seek(int seconds) {
     setPosition(std::clamp(seconds, 0, m_target.totalSeconds));
 }
 
 void PlayerController::cycleLoopMode() {
-    m_loopMode = m_loopMode == LoopMode::Off   ? LoopMode::All
-                 : m_loopMode == LoopMode::All ? LoopMode::One
-                                               : LoopMode::Off;
+    m_loopMode = m_loopMode == LoopMode::Off     ? LoopMode::All
+                 : m_loopMode == LoopMode::All   ? LoopMode::One
+                 : m_loopMode == LoopMode::One   ? LoopMode::Shuffle
+                                                 : LoopMode::Off;
     emit loopModeChanged(m_loopMode);
 }
 

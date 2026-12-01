@@ -140,6 +140,8 @@ TEST_CASE("PlayerController cycles loop modes and advances on natural completion
     f.controller.cycleLoopMode();
     CHECK(f.controller.loopMode() == LoopMode::One);
     f.controller.cycleLoopMode();
+    CHECK(f.controller.loopMode() == LoopMode::Shuffle);
+    f.controller.cycleLoopMode();
     CHECK(f.controller.loopMode() == LoopMode::Off);
 
     // LoopMode::One replays current song after delay.
@@ -160,11 +162,28 @@ TEST_CASE("PlayerController cycles loop modes and advances on natural completion
     // LoopMode::All advances to Song B.
     f.controller.cycleLoopMode();
     f.controller.cycleLoopMode();
+    f.controller.cycleLoopMode();
     REQUIRE(f.controller.loopMode() == LoopMode::All);
     f.controller.togglePlay();
     f.playback.finishNaturally();
     REQUIRE(waitUntil(
         [&] { return f.controller.target().name == "Song B" && f.playback.requests.size() == 3; },
+        2000));
+    f.controller.togglePlay();
+
+    // LoopMode::Shuffle advances to a random other song; with two songs the
+    // only candidate besides the current one is Song A.
+    f.controller.cycleLoopMode();
+    f.controller.cycleLoopMode();
+    REQUIRE(f.controller.loopMode() == LoopMode::Shuffle);
+    f.controller.togglePlay();
+    const auto requestsBefore = f.playback.requests.size();
+    f.playback.finishNaturally();
+    REQUIRE(waitUntil(
+        [&] {
+            return f.controller.target().name == "Song A" &&
+                   f.playback.requests.size() == requestsBefore + 1;
+        },
         2000));
     f.controller.togglePlay();
 }

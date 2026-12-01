@@ -73,6 +73,8 @@ private:
     void setPosition(int seconds);
     void applyTarget(PlaybackTarget target);
     int neighbour(int direction) const;
+    int randomNeighbour() const;
+    void advanceRandom();
     double loopDelaySeconds() const;
 
     LibraryService &m_library;

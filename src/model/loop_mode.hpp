@@ -4,7 +4,7 @@
 
 namespace sky {
 
-enum class LoopMode { Off, All, One };
+enum class LoopMode { Off, All, One, Shuffle };
 
 }  // namespace sky
 

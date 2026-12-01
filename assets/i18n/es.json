@@ -810,7 +810,9 @@
   "Deleted from library, but some sheet files could not be removed.": "Eliminado de la biblioteca, pero no se pudieron quitar algunos archivos de partitura.",
   "Auto-next": "Auto-siguiente",
   "Repeat 1": "Repetir 1",
+  "Shuffle": "Aleatorio",
   "Playback stops after this song ends. Click to enable Auto-next.": "Se detiene al terminar la canción. Haz clic para activar Auto-siguiente.",
   "Auto-next is on: plays the next song automatically after finishing. Click to switch to Repeat 1.": "Auto-siguiente activado: reproduce la siguiente canción automáticamente. Haz clic para cambiar a Repetir 1.",
-  "Repeat 1 is on: replays this song after finishing. Click to turn off.": "Repetir 1 activado: vuelve a reproducir esta canción al terminar. Haz clic para desactivar."
+  "Repeat 1 is on: replays this song after finishing. Click to switch to Shuffle.": "Repetir 1 activado: vuelve a reproducir esta canción al terminar. Haz clic para cambiar a Aleatorio.",
+  "Shuffle is on: plays a random song from the current list after finishing. Click to turn off.": "Aleatorio activado: reproduce una canción aleatoria de la lista actual al terminar. Haz clic para desactivar."
 }

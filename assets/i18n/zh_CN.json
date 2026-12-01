@@ -810,7 +810,9 @@
   "Deleted from library, but some sheet files could not be removed.": "已从曲库删除，但部分曲谱文件无法移除。",
   "Auto-next": "自动下一首",
   "Repeat 1": "单曲循环",
+  "Shuffle": "随机播放",
   "Playback stops after this song ends. Click to enable Auto-next.": "本曲结束后停止播放。点击开启自动下一首。",
   "Auto-next is on: plays the next song automatically after finishing. Click to switch to Repeat 1.": "已开启自动下一首：结束后自动播放下一首。点击切换为单曲循环。",
-  "Repeat 1 is on: replays this song after finishing. Click to turn off.": "已开启单曲循环：结束后重播当前曲目。点击关闭。"
+  "Repeat 1 is on: replays this song after finishing. Click to switch to Shuffle.": "已开启单曲循环：结束后重播当前曲目。点击切换为随机播放。",
+  "Shuffle is on: plays a random song from the current list after finishing. Click to turn off.": "已开启随机播放：结束后从当前列表中随机播放一首。点击关闭。"
 }

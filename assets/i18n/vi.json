@@ -810,7 +810,9 @@
   "Deleted from library, but some sheet files could not be removed.": "Đã xóa khỏi thư viện, nhưng một số tệp sheet không thể xóa.",
   "Auto-next": "Tự chuyển bài",
   "Repeat 1": "Lặp 1 bài",
+  "Shuffle": "Ngẫu nhiên",
   "Playback stops after this song ends. Click to enable Auto-next.": "Dừng phát khi hết bài. Nhấn để bật Tự chuyển bài.",
   "Auto-next is on: plays the next song automatically after finishing. Click to switch to Repeat 1.": "Đang bật Tự chuyển bài: tự động phát bài tiếp theo sau khi hết. Nhấn để chuyển sang Lặp 1 bài.",
-  "Repeat 1 is on: replays this song after finishing. Click to turn off.": "Đang bật Lặp 1 bài: phát lại bài hiện tại sau khi hết. Nhấn để tắt."
+  "Repeat 1 is on: replays this song after finishing. Click to switch to Shuffle.": "Đang bật Lặp 1 bài: phát lại bài hiện tại sau khi hết. Nhấn để chuyển sang Ngẫu nhiên.",
+  "Shuffle is on: plays a random song from the current list after finishing. Click to turn off.": "Đang bật Ngẫu nhiên: phát một bài ngẫu nhiên trong danh sách hiện tại sau khi hết bài. Nhấn để tắt."
 }

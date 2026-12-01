@@ -11,6 +11,7 @@ add_executable(skyautopiano_core_tests
     codec/test_text_decoder.cpp
     core/test_core_utils.cpp
     core/test_crash_report.cpp
+    core/test_logger.cpp
     core/test_runtime_setup.cpp
     repo/test_repository.cpp
     services/test_chromium_local_storage.cpp
@@ -50,6 +51,7 @@ add_custom_command(TARGET skyautopiano_core_tests POST_BUILD
 add_executable(skyautopiano_tests
     services/test_legacy_migration_coordinator.cpp
     services/test_store_mapping.cpp
+    ui/test_advanced_tab.cpp
     ui/test_animations.cpp
     ui/test_editor_document.cpp
     ui/test_editor_theme.cpp

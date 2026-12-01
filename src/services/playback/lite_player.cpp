@@ -65,7 +65,7 @@ void LitePlayer::sendKey(const std::string &rawKey, std::optional<double> durati
     if (!code) {
         return;
     }
-    const double hold = durationMs.value_or(static_cast<double>(skyinput::kDefaultDelay.count()));
+    const double hold = durationMs.value_or(m_pressMs);
     (void)keyboard().toggleKey(*code, true);
     const auto releaseAt = ReleaseScheduler::Clock::now() +
                            std::chrono::duration_cast<ReleaseScheduler::Clock::duration>(
@@ -73,8 +73,20 @@ void LitePlayer::sendKey(const std::string &rawKey, std::optional<double> durati
     m_scheduler.schedule(*code, releaseAt);
 }
 
+bool LitePlayer::spreadChord(double &debtMs, quint64 session)
+{
+    if (m_chordSpreadMs <= 0.0) {
+        return true;
+    }
+    debtMs += m_chordSpreadMs;
+    return sleepFor(m_chordSpreadMs, session);
+}
+
 void LitePlayer::playback(const PlayRequest &request, quint64 session)
 {
+    const AdvancedConfig advanced = config().advanced();
+    m_pressMs = ConfigService::pressMs(advanced, PlaybackMode::Lite);
+    m_chordSpreadMs = ConfigService::chordSpreadMs(advanced, PlaybackMode::Lite);
     const std::vector<PlaybackNote> notes = preparePlaybackNotes(request.notes);
     if (!notes.empty()) {
         playNotes(notes, request.startSec, session);
@@ -109,14 +121,24 @@ void LitePlayer::playNotes(const std::vector<PlaybackNote> &notes, int startSec,
     }
 
     double previous = startMs;
+    double chordDebt = 0.0;
+    bool first = true;
     for (const PlaybackNote &note : prepared) {
         if (!isActive(session)) {
             return;
         }
-        const double wait = std::max(0.0, std::trunc((note.time - previous) / speed));
-        if (wait > 0 && !sleepFor(wait, session)) {
-            return;
+        if (!first && static_cast<double>(note.time) == previous) {
+            if (!spreadChord(chordDebt, session)) {
+                return;
+            }
+        } else {
+            const double wait = std::max(0.0, std::trunc((note.time - previous) / speed) - chordDebt);
+            chordDebt = 0.0;
+            if (wait > 0 && !sleepFor(wait, session)) {
+                return;
+            }
         }
+        first = false;
 
         std::optional<double> duration;
         if (longPress) {
@@ -148,14 +170,20 @@ void LitePlayer::playKeyMap(const KeyMap &keyMap, quint64 session)
         const double speed = config().speed();
         const double delay = std::trunc((entries[i].time - entries[i - 1].time) / speed);
         const double longPressDuration = entries[i].keys.empty() ? delayNextMs : 0.0;
+        double chordDebt = 0.0;
+        bool firstKey = true;
         for (const std::string &key : entries[i - 1].keys) {
+            if (!firstKey && !spreadChord(chordDebt, session)) {
+                return;
+            }
+            firstKey = false;
             std::optional<double> duration;
             if (longPress) {
                 duration = (longPressDuration != 0.0 ? longPressDuration : delay) - kLiteReleaseTrimMs;
             }
             sendKey(key, duration);
         }
-        if (!sleepFor(delay, session)) {
+        if (!sleepFor(std::max(0.0, delay - chordDebt), session)) {
             return;
         }
     }

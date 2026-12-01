@@ -17,5 +17,6 @@ void pruneCrashReports(const std::filesystem::path &directory, std::size_t keep 
                        std::uintmax_t maxDumpBytes = kMaxDumpBytes,
                        std::chrono::hours maxAge = std::chrono::hours(24 * kCrashReportMaxAgeDays));
 std::size_t deleteCrashReports(const std::filesystem::path &directory);
+std::size_t keptCrashReports(const std::filesystem::path &appHome);
 
 }  // namespace sky

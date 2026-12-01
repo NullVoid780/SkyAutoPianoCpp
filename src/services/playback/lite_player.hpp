@@ -10,6 +10,7 @@ namespace sky {
 
 inline constexpr double kLiteMinPressMs = 25.0;
 inline constexpr double kLiteReleaseTrimMs = 35.0;
+inline constexpr double kLitePressDefaultMs = 35.0;
 
 class LitePlayer final : public PlayerBase {
     Q_OBJECT
@@ -28,8 +29,11 @@ private:
     void playKeyMap(const KeyMap &keyMap, quint64 session);
     void sendKey(const std::string &rawKey, std::optional<double> durationMs);
     bool sleepFor(double milliseconds, quint64 session, bool ownsKeys = true);
+    bool spreadChord(double &debtMs, quint64 session);
 
     ReleaseScheduler m_scheduler;
+    double m_pressMs = kLitePressDefaultMs;
+    double m_chordSpreadMs = 0.0;
 };
 
 }  // namespace sky

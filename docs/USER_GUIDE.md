@@ -211,6 +211,14 @@ you can type freely.
 - **Themes:** Pick a look for the whole app, or build your own. See [Themes](#themes) below.
 - **Updates:** See your version, **Check Now** for a new one, and turn **Automatic Updates** on or
   off.
+- **Advanced:**
+  - **Key Press Length:** how long each key stays pressed. Try a longer time if notes get skipped.
+  - **Chord Spread:** presses chord keys slightly apart. Helps when a chord misses a note.
+  - **Shortcuts Only in Sky:** turns your shortcuts off while you use other apps.
+  - **Log Files to Keep** and **Crash Reports to Keep:** how many of each to keep (5, 10, 20 or 50).
+    Older ones are deleted. Crash reports older than 30 days are always deleted.
+  - **Log Files** opens the logs folder. **Reset All Settings** goes back to the defaults and keeps
+    your songs, playlists and themes.
 - **About:** Links to the original app and this project, and buttons to open your data folder and
   the licence files.
 

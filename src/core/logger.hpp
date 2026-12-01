@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <filesystem>
 #include <string_view>
 
@@ -9,7 +10,9 @@ enum class LogLevel { Debug, Info, Warning, Error };
 
 class Logger {
 public:
-    static void init(const std::filesystem::path &file);
+    static void init(const std::filesystem::path &folder);
+    static std::filesystem::path currentFile();
+    static void setKeptFiles(std::size_t count);
     static void installQtMessageHandler();
     static void shutdown();
 

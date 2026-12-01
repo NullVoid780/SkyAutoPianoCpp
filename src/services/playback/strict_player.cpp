@@ -35,6 +35,9 @@ void StrictPlayer::playback(const PlayRequest &request, quint64 session)
     options.startMs = request.startSec * 1000.0;
     options.longPress = panel.longPressMode;
     options.delayNextMs = ConfigService::safeDelayNextMs(panel);
+    const AdvancedConfig advanced = config().advanced();
+    options.pressMs = ConfigService::pressMs(advanced, PlaybackMode::Strict);
+    options.chordStepMs = ConfigService::chordSpreadMs(advanced, PlaybackMode::Strict);
     const KeyResolver resolve = [&keys](const std::string &raw) { return resolveOutputKey(raw, keys); };
 
     const std::vector<PlaybackNote> notes = preparePlaybackNotes(request.notes);

@@ -246,6 +246,7 @@ target_link_libraries(sky_ui_main PUBLIC sky_controllers sky_ui_base sky_library
 
 add_library(sky_ui_settings STATIC
     ui/settings_window/about_tab.cpp
+    ui/settings_window/advanced_tab.cpp
     ui/settings_window/app_info_card.cpp
     ui/settings_window/color_picker.cpp
     ui/settings_window/confirm_dialog.cpp

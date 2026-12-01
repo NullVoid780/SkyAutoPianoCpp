@@ -1,6 +1,7 @@
 #include "app/application.hpp"
 
 #include <algorithm>
+#include <thread>
 #include <utility>
 
 #include <QApplication>
@@ -97,6 +98,8 @@ Application::Application()
       m_themeLibrary(std::make_unique<ThemeLibraryService>(Paths::dataDirectory())),
       m_themes(std::make_unique<ThemeController>(*m_uiState, *m_config, *m_themeLibrary)) {
     m_config->load();
+    applyRetention();
+    connect(m_config.get(), &ConfigService::changed, this, &Application::applyRetention);
     m_uiState->load();
     m_playlists->load();
     m_library->load();
@@ -186,6 +189,10 @@ void Application::wire() {
     connect(m_player.get(), &PlayerController::playingChanged, this, &Application::updateSkyStatus);
     connect(m_config.get(), &ConfigService::changed, this, &Application::updateSkyStatus);
     updateSkyStatus();
+    connect(m_skyWatcher, &SkyWindowWatcher::stateChanged, this, &Application::updateShortcutGate);
+    connect(m_config.get(), &ConfigService::changed, this, &Application::updateShortcutGate);
+    connect(qApp, &QGuiApplication::applicationStateChanged, this,
+            &Application::updateShortcutGate);
     connect(m_playback.get(), &PlaybackService::stopped, this, &Application::updateCrashState);
     connect(m_config.get(), &ConfigService::changed, this, &Application::updateCrashState);
     connect(m_library.get(), &LibraryService::changed, this, &Application::updateCrashState);
@@ -280,6 +287,34 @@ void Application::updateSkyStatus() {
             kDefaultToastMs);
     }
     m_skyHeld = held;
+}
+
+void Application::applyRetention() {
+    const AdvancedConfig advanced = ConfigService::sanitizeAdvanced(m_config->advanced());
+    if (advanced.keepLogFiles != m_keptLogFiles) {
+        m_keptLogFiles = advanced.keepLogFiles;
+        Logger::setKeptFiles(static_cast<std::size_t>(m_keptLogFiles));
+    }
+    if (advanced.keepCrashReports != m_keptCrashReports) {
+        m_keptCrashReports = advanced.keepCrashReports;
+        const auto keep = static_cast<std::size_t>(m_keptCrashReports);
+        std::thread([keep] { pruneCrashReports(crashDirectory(), keep); }).detach();
+    }
+}
+
+void Application::updateShortcutGate() {
+    const bool gate = m_config->advanced().shortcutsOnlyInSky &&
+                      m_skyWatcher->state() != SkyWindowState::Foreground &&
+                      QGuiApplication::applicationState() != Qt::ApplicationActive;
+    if (gate == m_shortcutsGated) {
+        return;
+    }
+    m_shortcutsGated = gate;
+    if (gate) {
+        m_shortcuts->suspend();
+    } else {
+        m_shortcuts->resume();
+    }
 }
 
 void Application::updateCrashState() {
@@ -789,6 +824,7 @@ void Application::start(bool afterCrash) {
     m_mainWindow->show();
     m_mainWindow->setFocus();
     m_shortcuts->registerAll();
+    updateShortcutGate();
     if (m_library->size() > 0) {
         m_player->selectLocal(0, false);
     }

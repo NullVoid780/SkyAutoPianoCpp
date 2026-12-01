@@ -112,7 +112,7 @@ int handleCrash(HANDLE process, DWORD processId, sky::CrashChannel &channel, con
     SetEvent(channel.dumpComplete());
 
     const std::filesystem::path archiveFile = directory / (id + sky::kCrashArchiveExtension);
-    sky::CrashArchiveInput archive{id, report, std::nullopt, sky::crashAppHome(executable)};
+    sky::CrashArchiveInput archive{id, report, std::nullopt, sky::crashAppHome(executable), processId};
     if (dumped) {
         archive.dump = dumpFile;
     }
@@ -123,7 +123,7 @@ int handleCrash(HANDLE process, DWORD processId, sky::CrashChannel &channel, con
         shownFile = archiveFile;
     }
 
-    sky::pruneCrashReports(directory);
+    sky::pruneCrashReports(directory, sky::keptCrashReports(sky::crashAppHome(executable)));
     if (GetEnvironmentVariableW(L"SKY_CRASH_NO_DIALOG", nullptr, 0) > 0) {
         return 0;
     }

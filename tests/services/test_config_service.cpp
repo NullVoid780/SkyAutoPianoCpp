@@ -221,3 +221,76 @@ TEST_CASE("the lock-free speed follows every config change")
     REQUIRE(config.replace(replaced).ok());
     CHECK(config.speed() == 1.0);
 }
+
+TEST_CASE("advanced settings default to today's timing and fill into older config files")
+{
+    ensureCoreApp();
+    TempDir dir;
+    writeFile(dir.path() / "config" / "config.json", "{\"panel\": {\"playbackMode\": \"strict\"}}");
+    ConfigService config(dir.path() / "config");
+    config.load();
+    const AdvancedConfig advanced = config.advanced();
+    CHECK(advanced.pressMs == AdvancedConfig::kAutomatic);
+    CHECK(advanced.chordSpreadMs == AdvancedConfig::kAutomatic);
+    CHECK_FALSE(advanced.shortcutsOnlyInSky);
+    CHECK(readFile(dir.path() / "config" / "config.json").find("\"advanced\"") != std::string::npos);
+
+    CHECK(ConfigService::pressMs(advanced, PlaybackMode::Strict) == 25.0);
+    CHECK(ConfigService::pressMs(advanced, PlaybackMode::Lite) == 35.0);
+    CHECK(ConfigService::chordSpreadMs(advanced, PlaybackMode::Strict) == 3.0);
+    CHECK(ConfigService::chordSpreadMs(advanced, PlaybackMode::Lite) == 0.0);
+
+    OrderedJson partial = OrderedJson::object();
+    partial["pressMs"] = 60;
+    partial["chordSpreadMs"] = 0;
+    partial["shortcutsOnlyInSky"] = true;
+    config.updateAdvanced(partial);
+    const AdvancedConfig chosen = config.advanced();
+    CHECK(ConfigService::pressMs(chosen, PlaybackMode::Lite) == 60.0);
+    CHECK(ConfigService::chordSpreadMs(chosen, PlaybackMode::Strict) == 0.0);
+    CHECK(chosen.shortcutsOnlyInSky);
+}
+
+TEST_CASE("advanced settings are kept in a safe range")
+{
+    AdvancedConfig wild;
+    wild.pressMs = 2;
+    wild.chordSpreadMs = 500;
+    AdvancedConfig safe = ConfigService::sanitizeAdvanced(wild);
+    CHECK(safe.pressMs == ConfigService::kMinPressMs);
+    CHECK(safe.chordSpreadMs == ConfigService::kMaxChordSpreadMs);
+    wild.pressMs = 9000;
+    safe = ConfigService::sanitizeAdvanced(wild);
+    CHECK(safe.pressMs == ConfigService::kMaxPressMs);
+
+    const OrderedJson current = ConfigService::defaults();
+    const auto imported = ConfigService::normalizeImported(
+        current, OrderedJson::parse(R"({"advanced": {"pressMs": 999, "chordSpreadMs": "fast",
+                                                       "shortcutsOnlyInSky": "yes"}})"));
+    REQUIRE(imported);
+    const OrderedJson &advanced = imported.value()["advanced"];
+    CHECK(advanced["pressMs"] == ConfigService::kMaxPressMs);
+    CHECK(advanced["chordSpreadMs"] == AdvancedConfig::kAutomatic);
+    CHECK(advanced["shortcutsOnlyInSky"] == false);
+}
+
+TEST_CASE("log and crash report limits default to ten and stay in range")
+{
+    const AdvancedConfig defaults = ConfigService::fromJson(ConfigService::defaults()).advanced;
+    CHECK(defaults.keepLogFiles == 10);
+    CHECK(defaults.keepCrashReports == 10);
+
+    AdvancedConfig wild;
+    wild.keepLogFiles = 1;
+    wild.keepCrashReports = 5000;
+    const AdvancedConfig safe = ConfigService::sanitizeAdvanced(wild);
+    CHECK(safe.keepLogFiles == AdvancedConfig::kMinKept);
+    CHECK(safe.keepCrashReports == AdvancedConfig::kMaxKept);
+
+    const auto imported = ConfigService::normalizeImported(
+        ConfigService::defaults(),
+        OrderedJson::parse(R"({"advanced": {"keepLogFiles": 20, "keepCrashReports": "lots"}})"));
+    REQUIRE(imported);
+    CHECK(imported.value()["advanced"]["keepLogFiles"] == 20);
+    CHECK(imported.value()["advanced"]["keepCrashReports"] == AdvancedConfig::kDefaultKept);
+}

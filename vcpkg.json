@@ -1,6 +1,6 @@
 {
   "name": "sky-auto-piano",
-  "version-semver": "2.0.3",
+  "version-semver": "2.0.4",
   "dependencies": [
     "nlohmann-json",
     "miniz",

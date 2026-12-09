@@ -294,3 +294,19 @@ TEST_CASE("log and crash report limits default to ten and stay in range")
     CHECK(imported.value()["advanced"]["keepLogFiles"] == 20);
     CHECK(imported.value()["advanced"]["keepCrashReports"] == AdvancedConfig::kDefaultKept);
 }
+
+TEST_CASE("pausing while the instrument is closed is on unless turned off")
+{
+    CHECK(ConfigService::fromJson(OrderedJson::object()).panel.pauseWhenInstrumentClosed);
+    CHECK(ConfigService::fromJson(ConfigService::defaults()).panel.pauseWhenInstrumentClosed);
+    CHECK_FALSE(ConfigService::fromJson(OrderedJson::parse(R"({"panel": {"pauseWhenInstrumentClosed": false}})"))
+                    .panel.pauseWhenInstrumentClosed);
+
+    const OrderedJson current = ConfigService::defaults();
+    auto off = ConfigService::normalizeImported(current, OrderedJson::parse(R"({"panel": {"pauseWhenInstrumentClosed": false}})"));
+    REQUIRE(off.ok());
+    CHECK(off.value()["panel"]["pauseWhenInstrumentClosed"] == false);
+    auto garbage = ConfigService::normalizeImported(current, OrderedJson::parse(R"({"panel": {"pauseWhenInstrumentClosed": "no"}})"));
+    REQUIRE(garbage.ok());
+    CHECK(garbage.value()["panel"]["pauseWhenInstrumentClosed"] == true);
+}

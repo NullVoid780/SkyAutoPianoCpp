@@ -109,6 +109,7 @@ OrderedJson ConfigService::defaults()
     config["panel"]["autoSave"] = true;
     config["panel"]["minimizeOnPlay"] = true;
     config["panel"]["pauseWhenUnfocused"] = true;
+    config["panel"]["pauseWhenInstrumentClosed"] = true;
     config["panel"]["playbackMode"] = "lite";
     config["keyboard"] = OrderedJson::object();
     config["keyboard"]["customKeyboard"] = false;
@@ -144,6 +145,8 @@ Config ConfigService::fromJson(const OrderedJson &json)
     config.panel.autoSave = truthyMember(panel, "autoSave");
     config.panel.minimizeOnPlay = truthyMember(panel, "minimizeOnPlay");
     config.panel.pauseWhenUnfocused = !panel.contains("pauseWhenUnfocused") || truthyMember(panel, "pauseWhenUnfocused");
+    config.panel.pauseWhenInstrumentClosed =
+        !panel.contains("pauseWhenInstrumentClosed") || truthyMember(panel, "pauseWhenInstrumentClosed");
     config.panel.playbackMode = stringMember(panel, "playbackMode") == "lite" ? PlaybackMode::Lite : PlaybackMode::Strict;
 
     const OrderedJson &keyboard = section(json, "keyboard");
@@ -426,6 +429,9 @@ Result<OrderedJson> ConfigService::normalizeImported(const OrderedJson &current,
         }
         if (panel.contains("pauseWhenUnfocused") && panel["pauseWhenUnfocused"].is_boolean()) {
             target["pauseWhenUnfocused"] = panel["pauseWhenUnfocused"];
+        }
+        if (panel.contains("pauseWhenInstrumentClosed") && panel["pauseWhenInstrumentClosed"].is_boolean()) {
+            target["pauseWhenInstrumentClosed"] = panel["pauseWhenInstrumentClosed"];
         }
         if (panel.contains("playbackMode") && (panel["playbackMode"] == "lite" || panel["playbackMode"] == "strict")) {
             target["playbackMode"] = panel["playbackMode"];

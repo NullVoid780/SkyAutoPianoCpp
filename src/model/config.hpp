@@ -15,6 +15,7 @@ struct PanelConfig {
     bool autoSave = true;
     bool minimizeOnPlay = true;
     bool pauseWhenUnfocused = true;
+    bool pauseWhenInstrumentClosed = true;
     PlaybackMode playbackMode = PlaybackMode::Lite;
 };
 

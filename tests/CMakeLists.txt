@@ -16,6 +16,7 @@ add_executable(skyautopiano_core_tests
     repo/test_repository.cpp
     services/test_chromium_local_storage.cpp
     services/test_config_service.cpp
+    services/test_instrument_detector.cpp
     services/test_legacy_import.cpp
     services/test_legacy_removal.cpp
     services/test_library_service.cpp

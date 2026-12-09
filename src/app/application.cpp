@@ -13,6 +13,7 @@
 #include <QThreadPool>
 #include <QTimer>
 
+#include "app/instrument_watcher.hpp"
 #include "app/issue_recorder.hpp"
 #include "app/legacy_migration_coordinator.hpp"
 #include "app/sky_window_watcher.hpp"
@@ -185,7 +186,14 @@ void Application::wire() {
     });
     connect(m_playback.get(), &PlaybackService::started, this, &Application::updateCrashState);
     m_skyWatcher = new SkyWindowWatcher(this);
+    m_instrument = new InstrumentWatcher(this);
     connect(m_skyWatcher, &SkyWindowWatcher::stateChanged, this, &Application::updateSkyStatus);
+    connect(m_instrument, &InstrumentWatcher::stateChanged, this, [this] {
+        Logger::info("playback", m_instrument->state() == InstrumentWatcher::State::Hidden
+                                     ? "instrument closed, holding keys"
+                                     : "instrument open");
+        updateSkyStatus();
+    });
     connect(m_player.get(), &PlayerController::playingChanged, this, &Application::updateSkyStatus);
     connect(m_config.get(), &ConfigService::changed, this, &Application::updateSkyStatus);
     updateSkyStatus();
@@ -246,7 +254,14 @@ void Application::updateSkyStatus() {
     const SkyWindowState state = m_skyWatcher->state();
     const bool playing = m_player->isPlaying();
     const bool pauseEnabled = m_config->panel().pauseWhenUnfocused;
-    const bool hold = pauseEnabled && state != SkyWindowState::Foreground;
+    const bool watchInstrument = m_config->panel().pauseWhenInstrumentClosed && playing &&
+                                 state == SkyWindowState::Foreground;
+    m_instrument->setActive(watchInstrument);
+    const bool instrumentClosed =
+        watchInstrument && m_instrument->state() == InstrumentWatcher::State::Hidden;
+    const bool skyHold = pauseEnabled && state != SkyWindowState::Foreground;
+    const bool hold = skyHold ||
+                      (watchInstrument && m_instrument->state() != InstrumentWatcher::State::Shown);
     m_playback->setHeld(hold);
 
     enum Tone { Good = 0, Warning = 1, Idle = 2 };
@@ -255,6 +270,13 @@ void Application::updateSkyStatus() {
     int tone = Idle;
     switch (state) {
     case SkyWindowState::Foreground:
+        if (instrumentClosed) {
+            text = tr("Paused, open your instrument");
+            tip = tr("The song waits while the instrument is closed, like when you open chat. Open "
+                     "it again and the song carries on.");
+            tone = Warning;
+            break;
+        }
         text = playing ? tr("Playing in Sky") : tr("Sky ready");
         tip = tr("Sky is open and in front.");
         tone = Good;
@@ -276,7 +298,7 @@ void Application::updateSkyStatus() {
     }
     m_mainWindow->setSkyStatus(text, tone, tip);
 
-    const bool held = playing && hold;
+    const bool held = playing && skyHold;
     if (held && !m_skyHeld) {
         m_toasts->show(
             ToastType::Warning,

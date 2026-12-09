@@ -202,6 +202,11 @@ you can type freely.
   - **Import / Export:** save all your settings to one file, or load them back.
   - **Auto Save Settings:** save changes from the player (speed, long-press and so on) by itself.
   - **Minimize on Play:** hide the app when a song starts.
+  - **Pause When Sky Isn't in Front:** wait for the game, and pause if you switch to another window.
+  - **Pause When the Instrument Is Closed:** the app only presses keys while an instrument is open
+    in Sky. Open chat or a menu mid-song and the song pauses; close it and the song carries on. The
+    app checks this by looking at the Sky window, so Sky must be visible on screen. Turn it off if
+    songs never start on your setup.
   - **Playback Mode:** Lite or Strict.
   - **Import Previous Songs:** copy everything from the original Electron app.
   - **Quick Start:** go through the first-time setup again.

@@ -74,6 +74,7 @@ add_library(sky_settings STATIC
 target_link_libraries(sky_settings PUBLIC sky_model sky_core skyinput)
 
 add_library(sky_playback STATIC
+    services/playback/instrument_detector.cpp
     services/playback/lite_player.cpp
     services/playback/playback_port.cpp
     services/playback/playback_service.cpp
@@ -296,6 +297,7 @@ target_link_libraries(sky_ui_issue PUBLIC sky_ui_base)
 
 # Top-level app shell above feature windows, controllers, and services.
 add_library(sky_app STATIC
+    app/instrument_watcher.cpp
     app/issue_recorder.cpp
     app/legacy_migration_coordinator.cpp
     app/single_instance.cpp

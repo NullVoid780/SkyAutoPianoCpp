@@ -14,6 +14,7 @@ namespace sky {
 
 class ChangelogPanel;
 class ConfirmDialog;
+class InstrumentWatcher;
 class IssueRecorder;
 class LegacyMigrationCoordinator;
 class SkyWindowWatcher;
@@ -104,6 +105,7 @@ private:
     QPointer<QuickStart> m_quickStart;
     IssueRecorder *m_recorder = nullptr;
     SkyWindowWatcher *m_skyWatcher = nullptr;
+    InstrumentWatcher *m_instrument = nullptr;
     bool m_skyHeld = false;
     bool m_shortcutsGated = false;
     int m_keptLogFiles = 0;

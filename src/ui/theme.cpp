@@ -293,6 +293,12 @@ void applyEditor(Theme &t, bool dark) {
     e.glowRing = rgba(37, 99, 235, 0.18);
     e.glowDrop = {10, {0, 4}, rgba(14, 165, 233, 0.28)};
     e.noteGlow = !dark;
+    e.accent = QColor("#3b82f6");
+    e.noteTop = QColor("#3b82f6");
+    e.noteMiddle = QColor("#16a34a");
+    e.noteBottom = QColor("#935be8");
+    deriveEditorTimeline(t);
+    e.timelineRuler = t.background;
     if (dark) {
         e.metaFill = rgba(30, 35, 50, 0.55);
         e.metaBorder = rgba(255, 255, 255, 0.15);
@@ -345,7 +351,7 @@ Theme makeLight(const CoreColors &core) {
     t.errorColor = QColor("#e74c3c");
     t.gridColor = rgba(100, 116, 139, 0.14);
     t.dotColor = rgba(71, 85, 105, 0.42);
-    t.gridNoteColor = QColor("#2563eb");
+    t.gridNoteColor = QColor("#334155");
     t.gridHoverColor = rgba(59, 130, 246, 0.18);
     t.activeColor = rgba(59, 130, 246, 0.24);
     t.editBg = rgba(44, 62, 80, 0.10);
@@ -421,7 +427,7 @@ Theme makeDark(const CoreColors &core) {
     t.errorColor = QColor("#f44336");
     t.gridColor = rgba(110, 110, 110, 0.20);
     t.dotColor = rgba(255, 255, 255, 0.30);
-    t.gridNoteColor = rgba(255, 255, 255, 0.80);
+    t.gridNoteColor = QColor("#e5e7eb");
     t.gridHoverColor = QColor("#588e97");
     t.activeColor = rgba(110, 110, 110, 0.40);
     t.editBg = rgba(0, 0, 0, 0.20);
@@ -509,6 +515,13 @@ QColor blend(const QColor &from, const QColor &to, qreal amount) {
     };
     return QColor(mix(from.red(), to.red()), mix(from.green(), to.green()),
                   mix(from.blue(), to.blue()), mix(from.alpha(), to.alpha()));
+}
+
+void deriveEditorTimeline(Theme &theme) {
+    theme.editor.timelineFill = theme.gridColor;
+    theme.editor.timelineStripe = blend(theme.gridColor, theme.fontColor, 0.035);
+    theme.editor.timelineLine = blend(theme.gridColor, theme.fontColor, 0.34);
+    theme.editor.timelineOctave = blend(theme.gridColor, theme.activeColor, 0.10);
 }
 
 Theme Theme::build(AppTheme kind, const CoreColors &core) {

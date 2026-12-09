@@ -3,9 +3,12 @@
 #include <QAbstractSpinBox>
 #include <QApplication>
 #include <QComboBox>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMimeData>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollBar>
@@ -14,6 +17,7 @@
 #include <QStackedWidget>
 #include <QTextEdit>
 #include <QVBoxLayout>
+#include <QWindow>
 
 #include <algorithm>
 #include <cmath>
@@ -35,6 +39,7 @@
 #include "ui/core/elevation_layer.hpp"
 #include "ui/main_window/add_sheet_button.hpp"
 #include "ui/main_window/bulk_toolbar.hpp"
+#include "ui/main_window/drop_overlay.hpp"
 #include "ui/main_window/expandable_search.hpp"
 #include "ui/main_window/library_view.hpp"
 #include "ui/main_window/nav_drawer.hpp"
@@ -45,6 +50,7 @@
 #include "ui/main_window/playlists_view.hpp"
 #include "ui/main_window/scroll_top_button.hpp"
 #include "ui/main_window/sheet_actions_menu.hpp"
+#include "ui/main_window/sheet_drop.hpp"
 #include "ui/main_window/sky_status_chip.hpp"
 #include "ui/main_window/store_view.hpp"
 #include "ui/theme_manager.hpp"
@@ -72,6 +78,16 @@ constexpr int kScrollTopBottom = 170;
 
 constexpr const char *kLocalPlaceholder = trNoop("Search the music sheet or author name...");
 constexpr const char *kStorePlaceholder = trNoop("Search title, artist, or transcriber...");
+
+bool acceptAsCopy(QDropEvent *event) {
+    if (!(event->possibleActions() & Qt::CopyAction)) {
+        event->ignore();
+        return false;
+    }
+    event->setDropAction(Qt::CopyAction);
+    event->accept();
+    return true;
+}
 
 QPushButton *makeBulkToggle(QWidget *parent) {
     auto *button = new QPushButton(tr("Multi-select"), parent);
@@ -107,6 +123,11 @@ MainWindow::MainWindow(MainWindowServices services, QWidget *parent)
         update();
     });
     applyThemeTitleBar(this);
+
+    (void)winId();
+    if (QWindow *native = windowHandle()) {
+        native->installEventFilter(this);
+    }
 }
 
 void MainWindow::buildLayout() {
@@ -186,6 +207,7 @@ void MainWindow::buildLayout() {
     m_picker = new PlaylistPicker(m_services.playlists, m_services.library, this);
     m_confirm = new ConfirmPopup(this);
     m_toasts = new ToastHost(this);
+    m_dropOverlay = new DropOverlay(this);
 
     m_elevation->track(m_search, 10, [this] {
         if (!m_search->hasSearchFocus()) {
@@ -654,6 +676,90 @@ void MainWindow::importSheets() {
     }
 }
 
+bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
+    if (watched == windowHandle() && handleDragEvent(event)) {
+        return true;
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
+bool MainWindow::handleDragEvent(QEvent *event) {
+    switch (event->type()) {
+    case QEvent::DragEnter: {
+        auto *drag = static_cast<QDragEnterEvent *>(event);
+        const QMimeData *mime = drag->mimeData();
+        m_dropSession = mime && mime->hasUrls() && containsLocalFiles(mime->urls());
+        if (!m_dropSession) {
+            return false;
+        }
+        const SheetDropPreview preview = previewSheetDrop(mime->urls());
+        m_dropAcceptable = preview.acceptable();
+        m_menu->hide();
+        m_dropOverlay->present(
+            m_dropAcceptable ? DropOverlay::Mode::Ready : DropOverlay::Mode::Rejected,
+            preview.knownSheetCount(), m_dropAcceptable && preview.otherFiles > 0);
+        if (!m_dropAcceptable || !acceptAsCopy(drag)) {
+            drag->ignore();
+        }
+        return true;
+    }
+    case QEvent::DragMove: {
+        if (!m_dropSession) {
+            return false;
+        }
+        auto *drag = static_cast<QDragMoveEvent *>(event);
+        if (!m_dropAcceptable || !acceptAsCopy(drag)) {
+            drag->ignore();
+        }
+        return true;
+    }
+    case QEvent::DragLeave:
+        if (!m_dropSession) {
+            return false;
+        }
+        m_dropSession = false;
+        m_dropOverlay->dismiss();
+        return true;
+    case QEvent::Drop: {
+        if (!m_dropSession) {
+            return false;
+        }
+        m_dropSession = false;
+        auto *drop = static_cast<QDropEvent *>(event);
+        if (!m_dropAcceptable || !acceptAsCopy(drop)) {
+            drop->ignore();
+            m_dropOverlay->dismiss();
+            return true;
+        }
+        importDroppedUrls(drop->mimeData()->urls());
+        return true;
+    }
+    default:
+        return false;
+    }
+}
+
+void MainWindow::importDroppedUrls(const QList<QUrl> &urls) {
+    SheetDropCollection collected = collectSheetDrop(urls);
+    if (collected.files.empty()) {
+        m_dropOverlay->dismiss();
+        showToast(Toast{ToastType::Warning,
+                        {},
+                        trUtf8("No sheet files were found in what you dropped."),
+                        kDefaultToastMs});
+        return;
+    }
+    const int count = static_cast<int>(collected.files.size());
+    m_dropOverlay->confirm(count);
+    if (collected.truncated) {
+        showToast(Toast{ToastType::Warning,
+                        {},
+                        fromQString(tr("Only the first %1 sheets were imported.").arg(count)),
+                        kDefaultToastMs});
+    }
+    m_services.library.importFiles(std::move(collected.files));
+}
+
 void MainWindow::confirm(const QString &message, std::function<void()> onConfirm) {
     m_confirm->ask(message, std::move(onConfirm));
 }
@@ -737,6 +843,7 @@ void MainWindow::positionOverlays() {
     m_drawer->raise();
     m_navToggle->raise();
     m_toasts->relayout();
+    m_dropOverlay->syncToWindow();
 }
 
 void MainWindow::resizeEvent(QResizeEvent *event) {

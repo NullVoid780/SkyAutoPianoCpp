@@ -417,116 +417,289 @@ void paintSettings(const Canvas &c, const QRectF &area)
     c.mark("settings.save", save);
 }
 
-void paintEditor(const Canvas &c, const QRectF &area)
+QColor previewRowColor(const Theme &t, int key)
+{
+    const int row = std::clamp(key / 5, 0, 2);
+    return row == 0 ? t.editor.noteTop : row == 1 ? t.editor.noteMiddle : t.editor.noteBottom;
+}
+
+QRectF paintEditorTopBar(const Canvas &c, const QRectF &area, bool advanced)
 {
     const qreal u = c.u;
     c.p.fillRect(area, c.t.windowEditor);
     c.mark("editor.window", area);
+    const QRectF strip(area.left(), area.top(), area.width(), u * 4.4);
+    c.bar(QRectF(strip.left() + u * 1.6, strip.center().y() - u * 0.45, area.width() * 0.15, u * 0.9),
+          withAlpha(c.t.fontColor, 0.85));
+
+    const QRectF toggle(strip.left() + area.width() * 0.22, strip.center().y() - u * 1.1, area.width() * 0.17, u * 2.2);
+    c.bar(toggle, withAlpha(c.t.fontColor, 0.07));
+    const qreal half = toggle.width() / 2;
+    const QRectF picked(toggle.left() + (advanced ? half : 0) + u * 0.3, toggle.top() + u * 0.3, half - u * 0.6,
+                        toggle.height() - u * 0.6);
+    c.bar(picked, withAlpha(c.t.fontColor, 0.14));
+
+    const qreal buttonWidth = area.width() * 0.085;
+    const QRectF save(strip.right() - u * 1.6 - buttonWidth, strip.center().y() - u * 1.2, buttonWidth, u * 2.4);
+    const QRectF exportButton(save.left() - u * 1.0 - buttonWidth, save.top(), buttonWidth, save.height());
+    c.box(exportButton, u * 0.5, c.t.editor.exportFill);
+    c.bar(QRectF(exportButton.left() + exportButton.width() * 0.22, exportButton.center().y() - u * 0.3,
+                 exportButton.width() * 0.56, u * 0.6),
+          c.t.editor.exportText);
+    c.mark("editor.export", exportButton);
+    c.box(save, u * 0.5, withAlpha(c.t.fontColor, 0.12));
+    c.bar(QRectF(save.left() + save.width() * 0.25, save.center().y() - u * 0.3, save.width() * 0.5, u * 0.6),
+          withAlpha(c.t.fontColor, 0.7));
+    return QRectF(area.left(), strip.bottom(), area.width(), area.bottom() - strip.bottom());
+}
+
+void paintEditor(const Canvas &c, const QRectF &area)
+{
+    const qreal u = c.u;
+    const Theme &t = c.t;
+    const QRectF body = paintEditorTopBar(c, area, false);
+    const qreal pad = u * 1.6;
+    const qreal sideWidth = body.width() * 0.29;
+    const QRectF grid(body.left() + pad, body.top() + u * 0.4, body.width() - sideWidth - pad * 3,
+                      body.height() - u * 0.4 - pad);
+    const QRectF side(grid.right() + pad, grid.top(), sideWidth, grid.height());
 
     constexpr int columns = 4;
-    const qreal side = area.width() * 0.03;
-    const qreal gap = area.width() * 0.023;
-    const qreal gridRight = area.right() - side - u * 1.4;
-    const qreal cellWidth = (gridRight - area.left() - side - gap * (columns - 1)) / columns;
-    const qreal cellHeight = cellWidth * 0.55;
-    const qreal rowStep = cellHeight + u * 3.2;
-    const qreal gridTop = area.top() + u * 1.6;
-    const qreal gridBottom = area.top() + area.height() * 0.58;
-    const int notes[][3] = {{4, -1, -1}, {8, -1, -1}, {8, -1, -1}, {0, 3, 8},
-                            {9, -1, -1}, {9, -1, -1}, {9, -1, -1}, {9, -1, -1},
-                            {-1, -1, -1}, {1, 4, -1}, {-1, -1, -1}, {-1, -1, -1}};
-    c.p.save();
-    c.p.setClipRect(QRectF(area.left(), area.top(), area.width(), gridBottom - area.top()));
-    for (int cell = 0; cell < 12; ++cell) {
-        const int row = cell / columns;
-        const int column = cell % columns;
-        const QRectF rect(area.left() + side + column * (cellWidth + gap), gridTop + row * rowStep, cellWidth, cellHeight);
-        QColor fill = c.t.gridColor;
-        const char *cellId = "editor.grid";
-        if (cell == 5) {
-            fill = c.t.activeColor;
-            cellId = "editor.active";
-        } else if (cell == 2) {
-            fill = c.t.gridHoverColor;
-            cellId = "editor.hover";
+    constexpr int rows = 2;
+    const qreal gap = u * 1.2;
+    const qreal caption = u * 2.2;
+    const qreal tileWidth = (grid.width() - gap * (columns - 1)) / columns;
+    const qreal tileHeight = std::min(tileWidth * 0.66, (grid.height() - caption * rows - gap * (rows - 1)) / rows);
+    const int notes[columns * rows][3] = {{0, 6, -1}, {7, -1, -1}, {-1, -1, -1}, {2, 8, 12},
+                                          {4, -1, -1}, {10, 13, -1}, {-1, -1, -1}, {1, 5, 11}};
+    constexpr int hovered = 4;
+    constexpr int cursor = 3;
+    bool markedTile = false;
+    bool markedDot = false;
+    bool markedNote = false;
+    for (int index = 0; index < columns * rows; ++index) {
+        const int row = index / columns;
+        const int column = index % columns;
+        const QRectF tile(grid.left() + column * (tileWidth + gap), grid.top() + row * (tileHeight + caption + gap),
+                          tileWidth, tileHeight);
+        const int *list = notes[index];
+        const bool rest = list[0] < 0;
+        QColor fill = t.gridColor;
+        if (index == hovered) {
+            fill = t.gridHoverColor;
+            c.mark("editor.hover", tile);
+        } else if (index == cursor) {
+            fill = blend(fill, t.editor.accent, 0.22);
+        } else if (!markedTile && !rest) {
+            c.mark("editor.grid", tile);
+            markedTile = true;
         }
-        c.box(rect, u * 0.7, fill);
-        if (rect.bottom() < gridBottom) {
-            c.mark(cellId, rect);
+        c.p.save();
+        c.p.setOpacity(rest ? 0.55 : 1.0);
+        c.box(tile, u * 0.8, fill);
+        c.p.restore();
+        if (index == cursor) {
+            c.outline(tile, u * 0.8, t.editor.accent, std::max<qreal>(1, u * 0.3));
+            c.mark("editor.accent", tile);
         }
-        const qreal stepX = rect.width() / 6;
-        const qreal stepY = rect.height() / 4;
-        for (int dot = 0; dot < 15; ++dot) {
-            const QPointF center(rect.left() + stepX * (1 + dot % 5), rect.top() + stepY * (1 + dot / 5));
-            const int *list = notes[cell];
-            const bool note = list[0] == dot || list[1] == dot || list[2] == dot;
-            if (note) {
-                const QRectF square(center.x() - u * 0.6, center.y() - u * 0.6, u * 1.2, u * 1.2);
-                c.box(square, u * 0.2, c.t.gridNoteColor);
-                if (rect.bottom() < gridBottom) {
+
+        const QRectF inner = tile.adjusted(tile.width() * 0.06, tile.height() * 0.1, -tile.width() * 0.06,
+                                           -tile.height() * 0.1);
+        const qreal slotWidth = inner.width() / 5;
+        const qreal slotHeight = inner.height() / 3;
+        const qreal size = std::min(slotWidth, slotHeight) * 0.66;
+        for (int key = 0; key < 15; ++key) {
+            const QPointF center(inner.left() + slotWidth * (key % 5 + 0.5), inner.top() + slotHeight * (key / 5 + 0.5));
+            const bool active = list[0] == key || list[1] == key || list[2] == key;
+            if (active) {
+                const QRectF square(center.x() - size / 2, center.y() - size / 2, size, size);
+                c.box(square, size * 0.22, t.gridNoteColor);
+                if (!markedNote) {
                     c.mark("editor.note", square.adjusted(-u * 0.3, -u * 0.3, u * 0.3, u * 0.3));
+                    markedNote = true;
                 }
             } else {
-                c.dot(center, std::max<qreal>(0.6, u * 0.16), c.t.dotColor);
-                if (dot == 7 && cell == 0) {
+                c.dot(center, std::max<qreal>(0.6, u * 0.17), t.dotColor);
+                if (!markedDot && !rest) {
                     c.mark("editor.dot", QRectF(center.x() - u * 0.6, center.y() - u * 0.6, u * 1.2, u * 1.2));
+                    markedDot = true;
                 }
             }
         }
-        c.bar(QRectF(rect.center().x() - rect.width() * 0.12, rect.bottom() + u * 1.0, rect.width() * 0.24, u * 0.6),
-              withAlpha(c.t.fontColor, 0.65));
+        c.bar(QRectF(tile.left(), tile.bottom() + u * 0.8, tile.width() * (column == 0 ? 0.42 : 0.26), u * 0.6),
+              withAlpha(t.fontColor, column == 0 ? 0.8 : 0.45));
     }
-    c.p.restore();
-    const QRectF scroll(gridRight + u * 0.6, gridTop, u * 0.5, gridBottom - gridTop - u);
-    c.bar(QRectF(scroll.left(), scroll.top(), scroll.width(), u * 2.4), c.t.scrollHandle);
 
-    const qreal keyGap = u * 0.9;
-    const qreal keySize = (area.bottom() - gridBottom - u * 4.2 - keyGap * 2) / 3;
+    const qreal keyGap = u * 0.7;
+    const qreal keySize = std::min((side.width() - keyGap * 4) / 5, side.height() * 0.17);
     const qreal padWidth = keySize * 5 + keyGap * 4;
-    const qreal padLeft = area.left() + area.width() * 0.47 - padWidth / 2;
-    const qreal padTop = gridBottom + u * 2.2;
-    const qreal stroke = std::max<qreal>(0.8, u * 0.18);
+    const qreal padLeft = side.left() + (side.width() - padWidth) / 2;
     for (int key = 0; key < 15; ++key) {
-        const QRectF rect(padLeft + (key % 5) * (keySize + keyGap), padTop + (key / 5) * (keySize + keyGap), keySize,
+        const QRectF rect(padLeft + (key % 5) * (keySize + keyGap), side.top() + (key / 5) * (keySize + keyGap), keySize,
                           keySize);
         const bool pressed = key == 7;
-        c.box(rect, u * 0.5, pressed ? c.t.activeColor : c.t.gridColor);
-        c.mark(pressed ? "editor.active" : "editor.grid", rect);
-        const QPointF center = rect.center();
-        const qreal reach = keySize * 0.32;
-        c.p.save();
-        c.p.setPen(QPen(c.t.fontColor, stroke));
-        c.p.setBrush(Qt::NoBrush);
-        if (key % 2 == 0) {
-            c.p.drawEllipse(center, reach, reach);
+        c.box(rect, u * 0.5, pressed ? t.activeColor : t.gridColor);
+        if (pressed) {
+            c.mark("editor.active", rect);
         }
-        if (key % 2 == 1 || key == 0 || key == 7 || key == 14) {
-            QPolygonF diamond;
-            diamond << QPointF(center.x(), center.y() - reach * 1.15) << QPointF(center.x() + reach * 1.15, center.y())
-                    << QPointF(center.x(), center.y() + reach * 1.15) << QPointF(center.x() - reach * 1.15, center.y());
-            c.p.drawPolygon(diamond);
-        }
-        c.p.restore();
-        c.dot(center, std::max<qreal>(0.6, u * 0.2), c.t.fontColor);
+        c.bar(QRectF(rect.center().x() - keySize * 0.16, rect.center().y() - u * 0.25, keySize * 0.32, u * 0.5),
+              withAlpha(t.fontColor, pressed ? 0.9 : 0.6));
     }
 
-    const QRectF panel(area.left() + side, area.bottom() - area.height() * 0.32, area.width() * 0.19,
-                       area.height() * 0.28);
-    c.box(panel, u * 1.0, c.t.editor.metaFill);
-    c.outline(panel, u * 1.0, c.t.editor.metaBorder, std::max<qreal>(1, u * 0.15));
+    const qreal panelTop = side.top() + keySize * 3 + keyGap * 2 + u * 1.6;
+    const QRectF panel(side.left(), panelTop, side.width(), side.bottom() - panelTop);
+    c.box(panel, u * 1.0, t.editor.metaFill);
+    c.outline(panel, u * 1.0, t.editor.metaBorder, std::max<qreal>(1, u * 0.15));
     c.mark("editor.panel", panel);
     for (int i = 0; i < 4; ++i) {
-        c.bar(QRectF(panel.left() + u * 1.4, panel.top() + u * 1.5 + i * panel.height() * 0.22,
-                     panel.width() * (0.5 + (i % 2) * 0.15), u * 0.6),
-              withAlpha(c.t.fontColor, 0.8));
+        const qreal y = panel.top() + u * 1.4 + i * u * 2.0;
+        if (y + u * 0.6 > panel.bottom() - u * 0.8) {
+            break;
+        }
+        c.bar(QRectF(panel.left() + u * 1.2, y, panel.width() * (0.42 + (i % 2) * 0.2), u * 0.6),
+              withAlpha(t.fontColor, i == 0 ? 0.85 : 0.55));
+    }
+}
+
+void paintTimeline(const Canvas &c, const QRectF &area)
+{
+    const qreal u = c.u;
+    const Theme &t = c.t;
+    const EditorPalette &e = t.editor;
+    const QRectF body = paintEditorTopBar(c, area, true);
+    const qreal pad = u * 1.4;
+    const qreal gutterWidth = u * 3.4;
+    const qreal rulerHeight = u * 2.4;
+    const qreal mapHeight = u * 2.4;
+    const QRectF ruler(body.left() + pad + gutterWidth, body.top() + u * 0.2, body.width() - pad * 2 - gutterWidth,
+                       rulerHeight);
+    const QRectF roll(ruler.left(), ruler.bottom(), ruler.width(), body.bottom() - pad - mapHeight - u * 0.9 - ruler.bottom());
+    const QRectF gutter(body.left() + pad, roll.top(), gutterWidth, roll.height());
+    const QRectF map(roll.left(), roll.bottom() + u * 0.9, roll.width(), mapHeight);
+
+    c.p.fillRect(QRectF(gutter.left(), ruler.top(), gutter.width() + ruler.width(), ruler.height()), e.timelineRuler);
+    c.p.fillRect(gutter, e.timelineRuler);
+    c.mark("editor.timelineRuler", ruler);
+
+    constexpr int columns = 16;
+    constexpr int bar = 4;
+    constexpr int keys = 15;
+    const qreal columnWidth = roll.width() / columns;
+    const qreal rowHeight = roll.height() / keys;
+    const auto rowTop = [&](int key) { return roll.top() + (keys - 1 - key) * rowHeight; };
+    const auto columnLeft = [&](qreal column) { return roll.left() + column * columnWidth; };
+    const qreal hairline = std::max<qreal>(0.6, u * 0.09);
+
+    for (int column = 0; column < columns; column += bar) {
+        const qreal x = columnLeft(column);
+        const QColor tick = blend(e.timelineRuler, t.fontColor, 0.45);
+        c.p.fillRect(QRectF(x, ruler.bottom() - u * 0.9, hairline, u * 0.9), tick);
+        c.bar(QRectF(x + u * 0.5, ruler.center().y() - u * 0.5, u * 2.2, u * 0.6), blend(e.timelineRuler, t.fontColor, 0.7));
     }
 
-    const QRectF button(area.right() - area.width() * 0.19, area.bottom() - area.height() * 0.17, area.width() * 0.08,
-                        u * 2.6);
-    c.box(button, u * 0.5, c.t.editor.exportFill);
-    c.bar(QRectF(button.left() + button.width() * 0.22, button.center().y() - u * 0.3, button.width() * 0.56, u * 0.6),
-          c.t.editor.exportText);
-    c.mark("editor.export", button);
+    struct PreviewNote {
+        int column;
+        int key;
+        int hold;
+    };
+    const PreviewNote notes[] = {{0, 0, 0}, {1, 6, 0}, {2, 12, 2}, {4, 3, 0}, {5, 9, 0}, {6, 1, 0},  {6, 11, 0},
+                                 {8, 14, 1}, {9, 7, 0}, {10, 4, 0}, {12, 10, 3}, {13, 2, 0}, {14, 8, 0}};
+    constexpr int cursor = 6;
+
+    c.p.save();
+    c.p.setClipPath(roundedPath(roll, u * 0.8));
+    c.p.fillRect(roll, e.timelineFill);
+    c.mark("editor.timeline", roll);
+    for (int column = bar; column < columns; column += bar * 2) {
+        const QRectF stripe(columnLeft(column), roll.top(), columnWidth * bar, roll.height());
+        c.p.fillRect(stripe, e.timelineStripe);
+        if (column == bar) {
+            c.mark("editor.timelineStripe", stripe.adjusted(0, rowHeight * 2, 0, -rowHeight * 2));
+        }
+    }
+    for (int key = 0; key < keys; key += 7) {
+        const QRectF octave(roll.left(), rowTop(key), roll.width(), rowHeight);
+        c.p.fillRect(octave, e.timelineOctave);
+        if (key == 7) {
+            c.mark("editor.timelineOctave", octave);
+        }
+    }
+    const QColor rowLine = blend(e.timelineFill, e.timelineLine, 0.235);
+    for (int key = 1; key < keys; ++key) {
+        c.p.fillRect(QRectF(roll.left(), roll.top() + key * rowHeight, roll.width(), hairline), rowLine);
+    }
+    for (int column = 1; column < columns; ++column) {
+        const bool barLine = column % bar == 0;
+        const QColor color = barLine ? e.timelineLine : blend(e.timelineFill, e.timelineLine, 0.4);
+        const QRectF line(columnLeft(column), roll.top(), hairline * (barLine ? 1.4 : 1.0), roll.height());
+        c.p.fillRect(line, color);
+        if (column == bar * 2) {
+            c.mark("editor.timelineLine", line.adjusted(-u * 0.5, 0, u * 0.5, 0));
+        }
+    }
+
+    const QRectF cursorRect(columnLeft(cursor), roll.top(), columnWidth, roll.height());
+    c.p.fillRect(cursorRect, withAlpha(e.accent, 0.10));
+    c.outline(cursorRect.adjusted(hairline, hairline, -hairline, -hairline), u * 0.4, e.accent,
+              std::max<qreal>(1, u * 0.22));
+    c.mark("editor.accent", cursorRect);
+
+    const qreal head = std::min(columnWidth, rowHeight) * 0.84;
+    const qreal thickness = std::max<qreal>(1.2, rowHeight * 0.32);
+    bool markedRow[3] = {false, false, false};
+    const char *rowIds[3] = {"editor.noteTop", "editor.noteMiddle", "editor.noteBottom"};
+    for (const PreviewNote &note : notes) {
+        const QColor color = previewRowColor(t, note.key);
+        const qreal x = columnLeft(note.column) + columnWidth / 2;
+        const qreal y = rowTop(note.key) + rowHeight / 2;
+        if (note.hold > 0) {
+            const qreal end = x + note.hold * columnWidth;
+            c.bar(QRectF(x, y - thickness / 2, end - x, thickness), withAlpha(color, 0.5));
+            c.box(QRectF(end - thickness * 0.4, y - thickness * 0.75, thickness * 0.8, thickness * 1.5), thickness * 0.4,
+                  color);
+        }
+        const QRectF square(x - head / 2, y - head / 2, head, head);
+        c.box(square, head * 0.24, color);
+        const int row = std::clamp(note.key / 5, 0, 2);
+        if (!markedRow[row]) {
+            c.mark(rowIds[row], square.adjusted(-u * 0.3, -u * 0.3, u * 0.3, u * 0.3));
+            markedRow[row] = true;
+        }
+    }
+
+    const qreal playX = columnLeft(9.45);
+    c.p.fillRect(QRectF(playX - u * 0.5, roll.top(), u * 1.0, roll.height()), withAlpha(e.accent, 0.18));
+    c.p.fillRect(QRectF(playX - hairline, roll.top(), hairline * 2, roll.height()), e.accent);
+    c.p.restore();
+
+    QPolygonF marker;
+    marker << QPointF(playX - u * 0.9, roll.top() - u * 1.2) << QPointF(playX + u * 0.9, roll.top() - u * 1.2)
+           << QPointF(playX, roll.top() - u * 0.1);
+    c.p.save();
+    c.p.setPen(Qt::NoPen);
+    c.p.setBrush(e.accent);
+    c.p.drawPolygon(marker);
+    c.p.restore();
+
+    const qreal cap = std::max<qreal>(1.0, std::min(rowHeight - hairline * 2, u * 2.0));
+    for (int key = 0; key < keys; ++key) {
+        const QColor color = previewRowColor(t, key);
+        const bool active = key == 1 || key == 11;
+        const QRectF capRect(gutter.right() - cap - u * 0.5, rowTop(key) + (rowHeight - cap) / 2, cap, cap);
+        c.box(capRect, cap * 0.22, active ? color : withAlpha(color, 0.14));
+    }
+
+    c.box(map, u * 0.6, e.timelineFill);
+    const qreal mapRow = (map.height() - u * 0.6) / keys;
+    for (const PreviewNote &note : notes) {
+        const qreal x = map.left() + map.width() * (note.column + 0.5) / columns;
+        const qreal width = std::max<qreal>(u * 0.4, map.width() * note.hold / columns);
+        c.p.fillRect(QRectF(x, map.top() + u * 0.3 + (keys - 1 - note.key) * mapRow, width, std::max<qreal>(0.6, mapRow)),
+                     previewRowColor(t, note.key));
+    }
+    const QRectF view(map.left() + map.width() * 0.18, map.top(), map.width() * 0.46, map.height());
+    c.box(view, u * 0.5, withAlpha(e.accent, 0.15));
+    c.outline(view, u * 0.5, e.accent, std::max<qreal>(1, u * 0.16));
 }
 
 void paintScene(QPainter &painter, const QRectF &rect, const Theme &theme, qreal radius, PreviewScene scene,
@@ -551,6 +724,9 @@ void paintScene(QPainter &painter, const QRectF &rect, const Theme &theme, qreal
         break;
     case PreviewScene::Editor:
         paintEditor(canvas, area);
+        break;
+    case PreviewScene::Timeline:
+        paintTimeline(canvas, area);
         break;
     }
     canvas.outline(rect, radius, theme.windowBorder, std::max<qreal>(1, canvas.u * 0.18));

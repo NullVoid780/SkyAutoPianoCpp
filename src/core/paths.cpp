@@ -48,10 +48,6 @@ std::filesystem::path Paths::logDirectory() {
     return appDirectory() / "logs";
 }
 
-std::filesystem::path Paths::logFile() {
-    return logDirectory() / "skyautopiano.log";
-}
-
 Result<void> Paths::ensureDirectories() {
     for (const std::filesystem::path &directory :
          {configDirectory(), dataDirectory(), logDirectory()}) {

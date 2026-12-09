@@ -15,6 +15,7 @@ struct PanelConfig {
     bool autoSave = true;
     bool minimizeOnPlay = true;
     bool pauseWhenUnfocused = true;
+    bool pauseWhenInstrumentClosed = true;
     PlaybackMode playbackMode = PlaybackMode::Lite;
 };
 
@@ -36,11 +37,25 @@ struct UpdateConfig {
     bool blockUpdate = false;
 };
 
+struct AdvancedConfig {
+    static constexpr int kAutomatic = -1;
+    static constexpr int kDefaultKept = 10;
+    static constexpr int kMinKept = 3;
+    static constexpr int kMaxKept = 100;
+
+    int pressMs = kAutomatic;
+    int chordSpreadMs = kAutomatic;
+    bool shortcutsOnlyInSky = false;
+    int keepLogFiles = kDefaultKept;
+    int keepCrashReports = kDefaultKept;
+};
+
 struct Config {
     PanelConfig panel;
     KeyboardConfig keyboard;
     ShortcutConfig shortcut;
     UpdateConfig update;
+    AdvancedConfig advanced;
     AppTheme appTheme = AppTheme::Dark;
 };
 

@@ -83,6 +83,15 @@ bool isFiniteNumber(const OrderedJson &value)
     return value.is_number() && std::isfinite(value.get<double>());
 }
 
+int intMember(const OrderedJson &object, const char *key, int fallback)
+{
+    const auto it = object.find(key);
+    if (it == object.end() || !isFiniteNumber(*it)) {
+        return fallback;
+    }
+    return static_cast<int>(std::lround(it->get<double>()));
+}
+
 }  // namespace
 
 ConfigService::ConfigService(std::filesystem::path configDirectory, QObject *parent)
@@ -100,6 +109,7 @@ OrderedJson ConfigService::defaults()
     config["panel"]["autoSave"] = true;
     config["panel"]["minimizeOnPlay"] = true;
     config["panel"]["pauseWhenUnfocused"] = true;
+    config["panel"]["pauseWhenInstrumentClosed"] = true;
     config["panel"]["playbackMode"] = "lite";
     config["keyboard"] = OrderedJson::object();
     config["keyboard"]["customKeyboard"] = false;
@@ -115,6 +125,12 @@ OrderedJson ConfigService::defaults()
     config["shortcut"]["decreaseSpeed"] = "Ctrl+Down";
     config["update"] = OrderedJson::object();
     config["update"]["blockUpdate"] = false;
+    config["advanced"] = OrderedJson::object();
+    config["advanced"]["pressMs"] = AdvancedConfig::kAutomatic;
+    config["advanced"]["chordSpreadMs"] = AdvancedConfig::kAutomatic;
+    config["advanced"]["shortcutsOnlyInSky"] = false;
+    config["advanced"]["keepLogFiles"] = AdvancedConfig::kDefaultKept;
+    config["advanced"]["keepCrashReports"] = AdvancedConfig::kDefaultKept;
     config["appTheme"] = "dark";
     return config;
 }
@@ -129,6 +145,8 @@ Config ConfigService::fromJson(const OrderedJson &json)
     config.panel.autoSave = truthyMember(panel, "autoSave");
     config.panel.minimizeOnPlay = truthyMember(panel, "minimizeOnPlay");
     config.panel.pauseWhenUnfocused = !panel.contains("pauseWhenUnfocused") || truthyMember(panel, "pauseWhenUnfocused");
+    config.panel.pauseWhenInstrumentClosed =
+        !panel.contains("pauseWhenInstrumentClosed") || truthyMember(panel, "pauseWhenInstrumentClosed");
     config.panel.playbackMode = stringMember(panel, "playbackMode") == "lite" ? PlaybackMode::Lite : PlaybackMode::Strict;
 
     const OrderedJson &keyboard = section(json, "keyboard");
@@ -148,6 +166,14 @@ Config ConfigService::fromJson(const OrderedJson &json)
     config.shortcut.decreaseSpeed = stringMember(shortcut, "decreaseSpeed");
 
     config.update.blockUpdate = truthyMember(section(json, "update"), "blockUpdate");
+
+    const OrderedJson &advanced = section(json, "advanced");
+    config.advanced.pressMs = intMember(advanced, "pressMs", AdvancedConfig::kAutomatic);
+    config.advanced.chordSpreadMs = intMember(advanced, "chordSpreadMs", AdvancedConfig::kAutomatic);
+    config.advanced.shortcutsOnlyInSky = truthyMember(advanced, "shortcutsOnlyInSky");
+    config.advanced.keepLogFiles = intMember(advanced, "keepLogFiles", AdvancedConfig::kDefaultKept);
+    config.advanced.keepCrashReports = intMember(advanced, "keepCrashReports", AdvancedConfig::kDefaultKept);
+    config.advanced = sanitizeAdvanced(config.advanced);
     config.appTheme = json.is_object() && json.value("appTheme", OrderedJson()) == "light" ? AppTheme::Light : AppTheme::Dark;
     return config;
 }
@@ -211,6 +237,12 @@ Config ConfigService::value() const
 double ConfigService::speed() const
 {
     return m_speed.load(std::memory_order_relaxed);
+}
+
+AdvancedConfig ConfigService::advanced() const
+{
+    std::lock_guard lock(m_mutex);
+    return m_config.advanced;
 }
 
 PanelConfig ConfigService::panel() const
@@ -294,6 +326,11 @@ void ConfigService::updateShortcut(const OrderedJson &partial)
 void ConfigService::updateKeyboard(const OrderedJson &partial)
 {
     mergeSection("keyboard", partial);
+}
+
+void ConfigService::updateAdvanced(const OrderedJson &partial)
+{
+    mergeSection("advanced", partial);
 }
 
 Result<void> ConfigService::replace(const OrderedJson &config)
@@ -393,6 +430,9 @@ Result<OrderedJson> ConfigService::normalizeImported(const OrderedJson &current,
         if (panel.contains("pauseWhenUnfocused") && panel["pauseWhenUnfocused"].is_boolean()) {
             target["pauseWhenUnfocused"] = panel["pauseWhenUnfocused"];
         }
+        if (panel.contains("pauseWhenInstrumentClosed") && panel["pauseWhenInstrumentClosed"].is_boolean()) {
+            target["pauseWhenInstrumentClosed"] = panel["pauseWhenInstrumentClosed"];
+        }
         if (panel.contains("playbackMode") && (panel["playbackMode"] == "lite" || panel["playbackMode"] == "strict")) {
             target["playbackMode"] = panel["playbackMode"];
         }
@@ -442,6 +482,31 @@ Result<OrderedJson> ConfigService::normalizeImported(const OrderedJson &current,
         }
     }
 
+    const auto advancedIt = imported.find("advanced");
+    if (advancedIt != imported.end() && advancedIt->is_object()) {
+        OrderedJson &target = next["advanced"];
+        if (!target.is_object()) {
+            target = OrderedJson::object();
+        }
+        const AdvancedConfig incoming = sanitizeAdvanced(fromJson(imported).advanced);
+        const auto has = [&](const char *key) { return advancedIt->contains(key) && isFiniteNumber((*advancedIt)[key]); };
+        if (has("pressMs")) {
+            target["pressMs"] = incoming.pressMs;
+        }
+        if (has("chordSpreadMs")) {
+            target["chordSpreadMs"] = incoming.chordSpreadMs;
+        }
+        if (has("keepLogFiles")) {
+            target["keepLogFiles"] = incoming.keepLogFiles;
+        }
+        if (has("keepCrashReports")) {
+            target["keepCrashReports"] = incoming.keepCrashReports;
+        }
+        if (advancedIt->contains("shortcutsOnlyInSky") && (*advancedIt)["shortcutsOnlyInSky"].is_boolean()) {
+            target["shortcutsOnlyInSky"] = (*advancedIt)["shortcutsOnlyInSky"];
+        }
+    }
+
     const auto theme = imported.find("appTheme");
     if (theme != imported.end() && (*theme == "light" || *theme == "dark")) {
         next["appTheme"] = *theme;
@@ -460,6 +525,38 @@ double ConfigService::safeDelayNextMs(const PanelConfig &panel)
         return 0.0;
     }
     return panel.delayNext * 1000.0;
+}
+
+AdvancedConfig ConfigService::sanitizeAdvanced(AdvancedConfig advanced)
+{
+    if (advanced.pressMs != AdvancedConfig::kAutomatic) {
+        advanced.pressMs = std::clamp(advanced.pressMs, kMinPressMs, kMaxPressMs);
+    }
+    if (advanced.chordSpreadMs != AdvancedConfig::kAutomatic) {
+        advanced.chordSpreadMs = std::clamp(advanced.chordSpreadMs, 0, kMaxChordSpreadMs);
+    }
+    advanced.keepLogFiles = std::clamp(advanced.keepLogFiles, AdvancedConfig::kMinKept, AdvancedConfig::kMaxKept);
+    advanced.keepCrashReports =
+        std::clamp(advanced.keepCrashReports, AdvancedConfig::kMinKept, AdvancedConfig::kMaxKept);
+    return advanced;
+}
+
+double ConfigService::pressMs(const AdvancedConfig &advanced, PlaybackMode mode)
+{
+    const AdvancedConfig safe = sanitizeAdvanced(advanced);
+    if (safe.pressMs == AdvancedConfig::kAutomatic) {
+        return mode == PlaybackMode::Strict ? kStrictPressMs : kLitePressMs;
+    }
+    return static_cast<double>(safe.pressMs);
+}
+
+double ConfigService::chordSpreadMs(const AdvancedConfig &advanced, PlaybackMode mode)
+{
+    const AdvancedConfig safe = sanitizeAdvanced(advanced);
+    if (safe.chordSpreadMs == AdvancedConfig::kAutomatic) {
+        return mode == PlaybackMode::Strict ? kStrictChordSpreadMs : 0.0;
+    }
+    return static_cast<double>(safe.chordSpreadMs);
 }
 
 }  // namespace sky

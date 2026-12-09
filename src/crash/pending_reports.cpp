@@ -1,11 +1,16 @@
 #include "crash/pending_reports.hpp"
 
 #include "crash/crash_context.hpp"
+#include "model/config.hpp"
 
 #include <objbase.h>
 #include <shlobj.h>
 
+#include <nlohmann/json.hpp>
+
 #include <algorithm>
+#include <cmath>
+#include <fstream>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
@@ -103,6 +108,33 @@ void pruneCrashReports(const std::filesystem::path &directory, std::size_t keep,
         }
         --excess;
     }
+}
+
+std::size_t keptCrashReports(const std::filesystem::path &appHome)
+{
+    std::ifstream input(appHome / "config" / "config.json", std::ios::binary);
+    if (!input) {
+        return kKeptCrashReports;
+    }
+    const nlohmann::json config = nlohmann::json::parse(input, nullptr, false);
+    if (!config.is_object()) {
+        return kKeptCrashReports;
+    }
+    const auto advanced = config.find("advanced");
+    if (advanced == config.end() || !advanced->is_object()) {
+        return kKeptCrashReports;
+    }
+    const auto keep = advanced->find("keepCrashReports");
+    if (keep == advanced->end() || !keep->is_number()) {
+        return kKeptCrashReports;
+    }
+    const double value = keep->get<double>();
+    if (std::isnan(value)) {
+        return kKeptCrashReports;
+    }
+    const double clamped = std::clamp(value, static_cast<double>(AdvancedConfig::kMinKept),
+                                      static_cast<double>(AdvancedConfig::kMaxKept));
+    return static_cast<std::size_t>(clamped + 0.5);
 }
 
 std::size_t deleteCrashReports(const std::filesystem::path &directory)

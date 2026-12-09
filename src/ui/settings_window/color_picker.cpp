@@ -11,6 +11,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 #include "core/translator.hpp"
@@ -80,9 +81,17 @@ void paintColorSwatch(QPainter &painter, const QRectF &rect, const QColor &color
     const QPainterPath path = roundedPath(rect, radius);
     painter.setClipPath(path);
     if (color.alpha() < 255) {
-        paintChecker(painter, rect);
+        const qreal half = std::round(rect.width() / 2);
+        const QRectF solid(rect.left(), rect.top(), half, rect.height());
+        const QRectF seeThrough(rect.left() + half, rect.top(), rect.width() - half, rect.height());
+        QColor opaque = color;
+        opaque.setAlpha(255);
+        painter.fillRect(solid, opaque);
+        paintChecker(painter, seeThrough);
+        painter.fillRect(seeThrough, color);
+    } else {
+        painter.fillRect(rect, color);
     }
-    painter.fillRect(rect, color);
     painter.setClipping(false);
     painter.setPen(QPen(withAlpha(currentTheme().fontColor, 0.25), 1));
     painter.setBrush(Qt::NoBrush);

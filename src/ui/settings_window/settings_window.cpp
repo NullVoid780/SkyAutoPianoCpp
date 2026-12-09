@@ -36,6 +36,7 @@
 #include "ui/settings_window/themes_tab.hpp"
 #include "ui/settings_window/updates_tab.hpp"
 #include "ui/settings_window/about_tab.hpp"
+#include "ui/settings_window/advanced_tab.hpp"
 #include "ui/settings_window/reports_tab.hpp"
 #include "ui/theme_manager.hpp"
 #include "ui/widgets/toast_host.hpp"
@@ -95,6 +96,7 @@ SettingsWindow::SettingsWindow(SettingsServices services, QWidget *owner)
       m_themes(new ThemesTab(services.themes, m_pageHost)),
       m_updates(new UpdatesTab(QLatin1String(kAppVersion), m_pageHost)),
       m_reports(new ReportsTab(m_pageHost)),
+      m_advanced(new AdvancedTab(m_pageHost)),
       m_about(new AboutTab(QLatin1String(kAppVersion), m_pageHost)),
       m_save(new SaveButton(this)),
       m_shadows(new ElevationLayer(this)),
@@ -113,6 +115,12 @@ SettingsWindow::SettingsWindow(SettingsServices services, QWidget *owner)
                  tr("They can't be brought back. Save any report you still want to send first."),
                  tr("Cancel"), QString(), tr("Delete all"), QStringLiteral("trash3"),
                  ActionButton::Kind::Amber})),
+      m_resetDialog(new ConfirmDialog(
+          this, {QStringLiteral("arrow-counterclockwise"), tr("Reset all settings?"),
+                 tr("All settings go back to their defaults.\n"
+                    "Your songs, playlists and themes are kept."),
+                 tr("Cancel"), QString(), tr("Reset"), QStringLiteral("arrow-counterclockwise"),
+                 ActionButton::Kind::Amber})),
       m_whatsNew(new ChangelogPanel(this)),
       m_toasts(new ToastHost(this)),
       m_pageFade(new QVariantAnimation(this))
@@ -129,7 +137,7 @@ SettingsWindow::SettingsWindow(SettingsServices services, QWidget *owner)
     m_pageHost->setObjectName(QStringLiteral("SettingsPageHost"));
     applyPageMargins(0);
     m_pageLayout->setSpacing(0);
-    m_pages = {m_general, m_keyboard, m_shortcuts, m_themes, m_updates, m_reports, m_about};
+    m_pages = {m_general, m_keyboard, m_shortcuts, m_themes, m_updates, m_reports, m_advanced, m_about};
     for (QWidget *page : m_pages) {
         m_pageLayout->addWidget(page);
         page->hide();
@@ -155,6 +163,7 @@ SettingsWindow::SettingsWindow(SettingsServices services, QWidget *owner)
     m_sidebar->addItem(QStringLiteral("palette"), tr("Themes"));
     m_updatesNav = m_sidebar->addItem(QStringLiteral("update"), tr("Updates"));
     m_sidebar->addItem(QStringLiteral("bug"), tr("Reports"));
+    m_sidebar->addItem(QStringLiteral("gear-fill"), tr("Advanced"));
     m_sidebar->addSeparator();
     m_sidebar->addItem(QStringLiteral("info-circle"), tr("About"));
 
@@ -198,6 +207,19 @@ SettingsWindow::SettingsWindow(SettingsServices services, QWidget *owner)
         });
     });
     connect(m_themes, &ThemesTab::toastRequested, this, &SettingsWindow::showToast);
+    connect(m_advanced, &AdvancedTab::logFolderRequested, this, [this] {
+        if (!openLocalFolder(Paths::logDirectory())) {
+            showToast(Toast{ToastType::Warning, {}, trUtf8("The logs folder could not be opened."), kDefaultToastMs});
+        }
+    });
+    connect(m_advanced, &AdvancedTab::resetRequested, this, [this] {
+        QPointer<SettingsWindow> self(this);
+        m_resetDialog->ask([self](ConfirmDialog::Choice choice) {
+            if (self && choice == ConfirmDialog::Choice::Primary) {
+                self->resetAllSettings();
+            }
+        });
+    });
     connect(m_themes, &ThemesTab::editingChanged, this, [this] {
         m_smoothScroll->stop();
         m_scroll->verticalScrollBar()->setValue(0);
@@ -268,6 +290,7 @@ void SettingsWindow::loadForm(const Config &config)
     m_keyboard->load(config);
     m_shortcuts->load(config);
     m_updates->load(config);
+    m_advanced->load(config);
 }
 
 Config SettingsWindow::formConfig() const
@@ -277,6 +300,7 @@ Config SettingsWindow::formConfig() const
     m_keyboard->collect(config);
     m_shortcuts->collect(config);
     m_updates->collect(config);
+    m_advanced->collect(config);
     return config;
 }
 
@@ -286,7 +310,7 @@ OrderedJson SettingsWindow::mergedJson(const Config &form) const
     if (!next.is_object()) {
         next = ConfigService::defaults();
     }
-    for (const char *section : {"panel", "keyboard", "shortcut", "update"}) {
+    for (const char *section : {"panel", "keyboard", "shortcut", "update", "advanced"}) {
         if (!next[section].is_object()) {
             next[section] = OrderedJson::object();
         }
@@ -294,6 +318,7 @@ OrderedJson SettingsWindow::mergedJson(const Config &form) const
     next["panel"]["autoSave"] = form.panel.autoSave;
     next["panel"]["minimizeOnPlay"] = form.panel.minimizeOnPlay;
     next["panel"]["pauseWhenUnfocused"] = form.panel.pauseWhenUnfocused;
+    next["panel"]["pauseWhenInstrumentClosed"] = form.panel.pauseWhenInstrumentClosed;
     next["panel"]["playbackMode"] = playbackModeName(form.panel.playbackMode);
     OrderedJson keys = OrderedJson::array();
     for (const std::string &key : form.keyboard.keys) {
@@ -307,7 +332,28 @@ OrderedJson SettingsWindow::mergedJson(const Config &form) const
     next["shortcut"]["increaseSpeed"] = form.shortcut.increaseSpeed;
     next["shortcut"]["decreaseSpeed"] = form.shortcut.decreaseSpeed;
     next["update"]["blockUpdate"] = form.update.blockUpdate;
+    const AdvancedConfig advanced = ConfigService::sanitizeAdvanced(form.advanced);
+    next["advanced"]["pressMs"] = advanced.pressMs;
+    next["advanced"]["chordSpreadMs"] = advanced.chordSpreadMs;
+    next["advanced"]["shortcutsOnlyInSky"] = advanced.shortcutsOnlyInSky;
+    next["advanced"]["keepLogFiles"] = advanced.keepLogFiles;
+    next["advanced"]["keepCrashReports"] = advanced.keepCrashReports;
     return next;
+}
+
+void SettingsWindow::resetAllSettings()
+{
+    OrderedJson fresh = ConfigService::defaults();
+    const OrderedJson current = m_services.config.raw();
+    if (current.is_object() && current.contains("appTheme")) {
+        fresh["appTheme"] = current["appTheme"];
+    }
+    if (auto saved = m_services.config.replace(fresh); !saved) {
+        notify(ToastType::Error, trUtf8("Can't save the settings!"));
+        return;
+    }
+    loadForm(m_services.config.value());
+    notify(ToastType::Success, trUtf8("Settings reset."));
 }
 
 void SettingsWindow::setCrashReports(const std::vector<CrashListEntry> &crashes, int retentionDays)

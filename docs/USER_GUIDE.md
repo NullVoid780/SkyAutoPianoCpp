@@ -34,10 +34,13 @@ The menu (☰) switches between **All Songs**, **Favorite**, **Playlists**, **Re
 
 ## Adding songs
 
-There are three ways:
+There are four ways:
 
 - Click **+** in the bottom-right corner and pick one or more sheet files (`.json`, `.txt`,
   `.skysheet`, `.mid`, `.midi`).
+- Drag sheet files, or a folder of them, from File Explorer onto the app window and let go. The
+  window shows how many sheets it will add. Files in other formats are skipped, and your original
+  files are copied, never moved.
 - Open **Store** from the menu, find a song and download it.
 - Copy everything from the original Electron app with **Settings → General → Import Previous
   Songs**.
@@ -199,6 +202,11 @@ you can type freely.
   - **Import / Export:** save all your settings to one file, or load them back.
   - **Auto Save Settings:** save changes from the player (speed, long-press and so on) by itself.
   - **Minimize on Play:** hide the app when a song starts.
+  - **Pause When Sky Isn't in Front:** wait for the game, and pause if you switch to another window.
+  - **Pause When the Instrument Is Closed:** the app only presses keys while an instrument is open
+    in Sky. Open chat or a menu mid-song and the song pauses; close it and the song carries on. The
+    app checks this by looking at the Sky window, so Sky must be visible on screen. Turn it off if
+    songs never start on your setup.
   - **Playback Mode:** Lite or Strict.
   - **Import Previous Songs:** copy everything from the original Electron app.
   - **Quick Start:** go through the first-time setup again.
@@ -208,6 +216,14 @@ you can type freely.
 - **Themes:** Pick a look for the whole app, or build your own. See [Themes](#themes) below.
 - **Updates:** See your version, **Check Now** for a new one, and turn **Automatic Updates** on or
   off.
+- **Advanced:**
+  - **Key Press Length:** how long each key stays pressed. Try a longer time if notes get skipped.
+  - **Chord Spread:** presses chord keys slightly apart. Helps when a chord misses a note.
+  - **Shortcuts Only in Sky:** turns your shortcuts off while you use other apps.
+  - **Log Files to Keep** and **Crash Reports to Keep:** how many of each to keep (5, 10, 20 or 50).
+    Older ones are deleted. Crash reports older than 30 days are always deleted.
+  - **Log Files** opens the logs folder. **Reset All Settings** goes back to the defaults and keeps
+    your songs, playlists and themes.
 - **About:** Links to the original app and this project, and buttons to open your data folder and
   the licence files.
 
@@ -233,9 +249,10 @@ For more looks, open **Settings → Themes**:
   the app that belongs with it, and the whole app changes as you go. Opacity is supported.
 - **Live Preview:** A small picture of the app in light and dark sits beside the builder and stays
   in view while you scroll. Its tabs switch between the song list, menus, alerts, Settings and the
-  sheet editor. Point at a color, or open a section, and the preview jumps to the right screen and
-  lights up the part that color paints. **Quick Colors** follow the screen too: on the Editor tab
-  they become the editor's five main colors, on Settings the Settings window's, and so on.
+  sheet editor. Under **Editor**, a small **Simple | Advanced** switch picks which editor view it
+  shows. Point at a color, or open a section, and the preview jumps to the right screen and lights
+  up the part that color paints. **Quick Colors** follow the screen too: on the Editor tab they
+  become the five main colors of that editor view, on Settings the Settings window's, and so on.
 - **Fine-tuning:** Under **All Colors**, open a section (song cards, player bar, menu drawer and so
   on) to change a single part. Each section shows how many of its colors you changed from the theme
   you started with.

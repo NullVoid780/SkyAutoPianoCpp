@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -15,6 +16,7 @@ struct CrashArchiveInput {
     nlohmann::ordered_json report;
     std::optional<std::filesystem::path> dump;
     std::filesystem::path appHome;
+    std::uint32_t processId = 0;
 };
 
 std::filesystem::path crashAppHome(const std::filesystem::path &executable);

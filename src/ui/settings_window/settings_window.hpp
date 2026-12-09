@@ -33,6 +33,7 @@ class ToastHost;
 class UpdateService;
 class UpdatesTab;
 class AboutTab;
+class AdvancedTab;
 
 struct SettingsServices {
     ConfigService &config;
@@ -88,6 +89,7 @@ private:
     void showWhatsNew();
     void showUpdateResult(UpdateOverviewCard::State state, const QString &latestVersion = QString());
     void onBlockUpdatesToggled(bool blocked);
+    void resetAllSettings();
     void notify(ToastType type, const std::string &message);
     void positionOverlays();
     void applyPageMargins(int rise);
@@ -104,6 +106,7 @@ private:
     ThemesTab *m_themes;
     UpdatesTab *m_updates;
     ReportsTab *m_reports;
+    AdvancedTab *m_advanced;
     AboutTab *m_about;
     int m_updatesNav = -1;
     int m_generalNav = -1;
@@ -113,6 +116,7 @@ private:
     ConfirmDialog *m_blockDialog;
     ConfirmDialog *m_unsavedDialog;
     ConfirmDialog *m_clearCrashesDialog;
+    ConfirmDialog *m_resetDialog;
     ChangelogPanel *m_whatsNew;
     ToastHost *m_toasts;
     QVariantAnimation *m_pageFade;

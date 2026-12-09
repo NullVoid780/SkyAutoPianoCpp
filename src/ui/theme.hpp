@@ -56,6 +56,8 @@ struct SettingsPalette {
 struct EditorPalette {
     QColor metaFill, metaBorder, rowHoverFill, rowEditFill, valueHoverFill, holdBannerFill;
     QColor exportFill, exportHoverFill, exportText, actionText, glowRing;
+    QColor accent, noteTop, noteMiddle, noteBottom;
+    QColor timelineFill, timelineStripe, timelineLine, timelineOctave, timelineRuler;
     ShadowSpec metaShadow, glowDrop;
     bool noteGlow = false;
 };
@@ -134,5 +136,6 @@ struct Theme {
 QString cssColor(const QColor &color);
 QColor withAlpha(QColor color, qreal alpha);
 QColor blend(const QColor &from, const QColor &to, qreal amount);
+void deriveEditorTimeline(Theme &theme);
 
 }  // namespace sky

@@ -131,3 +131,45 @@ TEST_CASE("custom keyboard mappings resolve through the legacy alias table")
     REQUIRE(events.size() == 2);
     CHECK(events[0].virtualKey == 0x1B);
 }
+
+TEST_CASE("strict playback holds keys for the chosen press length")
+{
+    Harness h("strict");
+    OrderedJson advanced = OrderedJson::object();
+    advanced["pressMs"] = 80;
+    advanced["chordSpreadMs"] = 0;
+    h.config.updateAdvanced(advanced);
+    h.playback->play(shortSong());
+    REQUIRE(waitUntil([&] { return !h.stops.empty(); }, 5000));
+    const auto events = h.sender->events();
+    const auto find = [&](int key, bool down) {
+        return std::find_if(events.begin(), events.end(),
+                            [&](const RecordedKey &e) { return e.virtualKey == key && e.down == down; });
+    };
+    REQUIRE(find('Y', true) != events.end());
+    REQUIRE(find('U', true) != events.end());
+    REQUIRE(find('Y', false) != events.end());
+    CHECK(find('U', true)->atMs - find('Y', true)->atMs < 2.0);
+    CHECK(find('Y', false)->atMs - find('Y', true)->atMs >= 75.0);
+}
+
+TEST_CASE("lite playback spreads chords without delaying the rest of the song")
+{
+    Harness h("lite");
+    OrderedJson advanced = OrderedJson::object();
+    advanced["chordSpreadMs"] = 15;
+    h.config.updateAdvanced(advanced);
+    h.playback->play(shortSong());
+    REQUIRE(waitUntil([&] { return !h.stops.empty(); }, 5000));
+    const auto events = h.sender->events();
+    const auto press = [&](int key) {
+        return std::find_if(events.begin(), events.end(),
+                            [&](const RecordedKey &e) { return e.virtualKey == key && e.down; });
+    };
+    REQUIRE(press('Y') != events.end());
+    REQUIRE(press('U') != events.end());
+    REQUIRE(press('I') != events.end());
+    CHECK(press('U')->atMs - press('Y')->atMs >= 13.0);
+    CHECK(press('I')->atMs - press('Y')->atMs >= 95.0);
+    CHECK(press('I')->atMs - press('Y')->atMs < 130.0);
+}

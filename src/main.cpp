@@ -4,7 +4,6 @@
 #include <QStyleFactory>
 #include <QTimer>
 
-#include <thread>
 
 #include "app/application.hpp"
 #include "core/paths.hpp"
@@ -13,7 +12,6 @@
 #include "core/logger.hpp"
 #include "core/translator.hpp"
 #include "crash/crash_handler.hpp"
-#include "crash/pending_reports.hpp"
 #include "services/settings/ui_state_service.hpp"
 #include "skyinput/panic_release.hpp"
 #include "ui/render/font_loader.hpp"
@@ -22,8 +20,6 @@ int main(int argc, char *argv[])
 {
     sky::CrashHandler::install({sky::kAppVersion, &skyinput::panicReleaseAll});
     sky::Logger::setBreadcrumbSink(&sky::CrashHandler::breadcrumb);
-    sky::Logger::init(sky::Paths::logFile());
-    sky::Logger::info("app", std::string("starting version ") + sky::kAppVersion);
 
     QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
     QApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
@@ -39,8 +35,9 @@ int main(int argc, char *argv[])
         sky::CrashHandler::markCleanExit();
         return 0;
     }
+    sky::Logger::init(sky::Paths::logDirectory());
+    sky::Logger::info("app", std::string("starting version ") + sky::kAppVersion);
     sky::CrashHandler::startReporter();
-    std::thread([] { sky::pruneCrashReports(sky::crashDirectory()); }).detach();
     if (auto ensured = sky::Paths::ensureDirectories(); !ensured) {
         sky::Logger::error("app", ensured.error().details);
     }

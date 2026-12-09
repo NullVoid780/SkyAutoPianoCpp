@@ -26,6 +26,7 @@
 #include <QWidget>
 #include <QWindow>
 
+#include "core/logger.hpp"
 #include "core/paths.hpp"
 #include "ui/controllers/theme_controller.hpp"
 #include "core/version.hpp"
@@ -852,7 +853,9 @@ void IssueRecorder::addEnvironment(ReportPackage &package, ConfigService &config
 
 void IssueRecorder::addLog(ReportPackage &package)
 {
-    package.blobs.emplace_back("log.txt", readFileTail(Paths::logFile(), kLogTailBytes));
+    const std::filesystem::path file = Logger::currentFile();
+    package.manifest["logFile"] = fromWide(file.filename().wstring());
+    package.blobs.emplace_back("log.txt", readFileTail(file, kLogTailBytes));
 }
 
 Result<void> IssueRecorder::save(const std::filesystem::path &target, const SaveOptions &options)

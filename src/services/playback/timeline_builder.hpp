@@ -29,6 +29,8 @@ struct TimelineOptions {
     double startMs = 0.0;
     bool longPress = false;
     double delayNextMs = 0.0;
+    double pressMs = kMinPressTimeSong;
+    double chordStepMs = kChordDelayStep;
 };
 
 using KeyResolver = std::function<std::string(const std::string &)>;

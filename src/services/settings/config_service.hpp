@@ -26,6 +26,7 @@ public:
     double speed() const;
     KeyboardConfig keyboard() const;
     ShortcutConfig shortcuts() const;
+    AdvancedConfig advanced() const;
     OrderedJson raw() const;
     const std::filesystem::path &filePath() const { return m_path; }
 
@@ -33,6 +34,7 @@ public:
     void updatePanel(const OrderedJson &partial);
     void updateShortcut(const OrderedJson &partial);
     void updateKeyboard(const OrderedJson &partial);
+    void updateAdvanced(const OrderedJson &partial);
     Result<void> replace(const OrderedJson &config);
 
     static OrderedJson defaults();
@@ -43,6 +45,16 @@ public:
     static Result<OrderedJson> readSettingsFile(const std::filesystem::path &file);
     static double safeSpeed(const PanelConfig &panel);
     static double safeDelayNextMs(const PanelConfig &panel);
+    static double pressMs(const AdvancedConfig &advanced, PlaybackMode mode);
+    static double chordSpreadMs(const AdvancedConfig &advanced, PlaybackMode mode);
+    static AdvancedConfig sanitizeAdvanced(AdvancedConfig advanced);
+
+    static constexpr int kMinPressMs = 10;
+    static constexpr int kMaxPressMs = 200;
+    static constexpr int kMaxChordSpreadMs = 30;
+    static constexpr double kStrictPressMs = 25.0;
+    static constexpr double kLitePressMs = 35.0;
+    static constexpr double kStrictChordSpreadMs = 3.0;
 
 signals:
     void changed();

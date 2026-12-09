@@ -65,19 +65,19 @@ std::vector<TimelineEvent> buildNoteTimeline(const std::vector<PlaybackNote> &no
             start = options.startMs;
         }
 
-        double press = kMinPressTimeSong;
+        double press = options.pressMs;
         if (options.longPress) {
             double base = hold;
             if (hold <= 0) {
                 const auto found = durations.find(note.time);
                 base = found != durations.end() ? found->second : options.delayNextMs;
             }
-            press = std::max(kMinPressTimeSong, base * kSyncCalibration - kReleaseTrimSong);
+            press = std::max(options.pressMs, base * kSyncCalibration - kReleaseTrimSong);
         }
 
         double &chord = chordOffsets[start];
         const double at = start * kSyncCalibration + chord;
-        chord += kChordDelayStep;
+        chord += options.chordStepMs;
         timeline.push_back(TimelineEvent{at, outputKey, true});
         timeline.push_back(TimelineEvent{at + press, outputKey, false});
     }
@@ -100,12 +100,12 @@ std::vector<TimelineEvent> buildKeyMapTimeline(const KeyMap &keyMap, const Timel
             i + 1 < entries.size() ? (entries[i + 1].time - step) * kSyncCalibration : options.delayNextMs;
         double chord = 0.0;
         for (const std::string &key : entries[i].keys) {
-            const double press = options.longPress ? std::max(kMinPressTimeSong, longPressSong - kReleaseTrimSong)
-                                                   : kMinPressTimeSong;
+            const double press = options.longPress ? std::max(options.pressMs, longPressSong - kReleaseTrimSong)
+                                                   : options.pressMs;
             const std::string outputKey = resolve(key);
             timeline.push_back(TimelineEvent{target + chord, outputKey, true});
             timeline.push_back(TimelineEvent{target + chord + press, outputKey, false});
-            chord += kChordDelayStep;
+            chord += options.chordStepMs;
         }
     }
     sortTimeline(timeline);

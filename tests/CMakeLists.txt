@@ -11,10 +11,12 @@ add_executable(skyautopiano_core_tests
     codec/test_text_decoder.cpp
     core/test_core_utils.cpp
     core/test_crash_report.cpp
+    core/test_logger.cpp
     core/test_runtime_setup.cpp
     repo/test_repository.cpp
     services/test_chromium_local_storage.cpp
     services/test_config_service.cpp
+    services/test_instrument_detector.cpp
     services/test_legacy_import.cpp
     services/test_legacy_removal.cpp
     services/test_library_service.cpp
@@ -50,11 +52,14 @@ add_custom_command(TARGET skyautopiano_core_tests POST_BUILD
 add_executable(skyautopiano_tests
     services/test_legacy_migration_coordinator.cpp
     services/test_store_mapping.cpp
+    ui/test_advanced_tab.cpp
     ui/test_animations.cpp
     ui/test_editor_document.cpp
+    ui/test_editor_theme.cpp
     ui/test_frame_diff.cpp
     ui/test_key_capture.cpp
     ui/test_player_controller.cpp
+    ui/test_sheet_drop.cpp
     ui/test_theme_catalog.cpp
     ui/test_theme_controller.cpp
     ui/test_theme_tokens.cpp

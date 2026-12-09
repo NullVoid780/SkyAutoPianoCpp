@@ -56,7 +56,8 @@ The Quick Colors follow the tab you have open in the **Live Preview**:
 | Menus | Pop-up background, Pop-up text, Highlight, Border, Dim |
 | Alerts | Success, Warning, Error, Info, Text |
 | Settings | Background, Cards, Borders, Descriptions, Switches and Save |
-| Editor | Background, Cells, Notes, Highlighted cells, Info panel |
+| Editor → Simple | Background, Tiles and keys, Cursor and selection, Plain notes, Info panel |
+| Editor → Advanced | Track, Bar lines, Top row notes, Middle row notes, Bottom row notes |
 
 Every color picker supports opacity, so a color can be see-through.
 
@@ -64,7 +65,9 @@ Every color picker supports opacity, so a color can be see-through.
 
 A small picture of the app sits beside the builder and stays in view while you scroll. It shows the
 light and dark version side by side. Point at a color, or open a section, and the preview jumps to
-the right screen and lights up the part that color paints.
+the right screen and lights up the part that color paints. Under the **Editor** tab, a small
+**Simple | Advanced** switch picks which of the editor's two views the preview shows. If the editor is
+open while you build a theme, it changes as you go too.
 
 ### Undo, save and cancel
 
@@ -136,7 +139,9 @@ These are the names under **All Colors**, in the same order as in the app.
 | Menus and Dialogs | `popup.menuFill`, `popup.menuBorder`, `popup.menuHover` menu highlight, `popup.dialogFill`, `popup.dialogText`, `popup.confirm` confirm button, `popup.dim` shade behind pop-ups |
 | Notifications | `toast.success`, `toast.warning`, `toast.error`, `toast.info`, `toast.text` |
 | Settings Window | `settings.content` page background, `settings.sidebar`, `settings.sidebarEdge`, `settings.card`, `settings.cardBorder`, `settings.description`, `settings.switch` switch on, `settings.save` save button |
-| Sheet Editor | `editor.window` window background, `editor.panel` info panel, `editor.grid` grid lines, `editor.dot` grid dots, `editor.note` notes, `editor.hover` hovered cell, `editor.active` active cell, `editor.export` export button |
+| Sheet Editor | `editor.window` window background, `editor.accent` cursor, selection and playhead in both views, `editor.panel` info panel, `editor.export` export button |
+| Simple View | `editor.grid` tiles and keys (the Advanced view's track starts from it too), `editor.hover` hovered tile, `editor.dot` empty key dots, `editor.note` plain notes, `editor.active` pressed key |
+| Advanced View | `editor.timeline` track, `editor.timelineStripe` every other bar, `editor.timelineLine` bar lines (beat, step and key lines are lighter shades of it), `editor.timelineOctave` octave rows, `editor.timelineRuler` ruler and key labels, `editor.noteTop`, `editor.noteMiddle`, `editor.noteBottom` colorful notes for each keyboard row |
 
 ## If a theme won't import
 

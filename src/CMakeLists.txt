@@ -74,6 +74,7 @@ add_library(sky_settings STATIC
 target_link_libraries(sky_settings PUBLIC sky_model sky_core skyinput)
 
 add_library(sky_playback STATIC
+    services/playback/instrument_detector.cpp
     services/playback/lite_player.cpp
     services/playback/playback_port.cpp
     services/playback/playback_service.cpp
@@ -216,6 +217,7 @@ target_link_libraries(sky_controllers
 add_library(sky_ui_main STATIC
     ui/main_window/add_sheet_button.cpp
     ui/main_window/bulk_toolbar.cpp
+    ui/main_window/drop_overlay.cpp
     ui/main_window/expandable_search.cpp
     ui/main_window/library_model.cpp
     ui/main_window/library_view.cpp
@@ -233,6 +235,7 @@ add_library(sky_ui_main STATIC
     ui/main_window/scroll_top_button.cpp
     ui/main_window/sheet_actions_menu.cpp
     ui/main_window/sheet_card_delegate.cpp
+    ui/main_window/sheet_drop.cpp
     ui/main_window/sky_status_chip.cpp
     ui/main_window/speed_control.cpp
     ui/main_window/store_card_delegate.cpp
@@ -244,6 +247,7 @@ target_link_libraries(sky_ui_main PUBLIC sky_controllers sky_ui_base sky_library
 
 add_library(sky_ui_settings STATIC
     ui/settings_window/about_tab.cpp
+    ui/settings_window/advanced_tab.cpp
     ui/settings_window/app_info_card.cpp
     ui/settings_window/color_picker.cpp
     ui/settings_window/confirm_dialog.cpp
@@ -293,6 +297,7 @@ target_link_libraries(sky_ui_issue PUBLIC sky_ui_base)
 
 # Top-level app shell above feature windows, controllers, and services.
 add_library(sky_app STATIC
+    app/instrument_watcher.cpp
     app/issue_recorder.cpp
     app/legacy_migration_coordinator.cpp
     app/single_instance.cpp

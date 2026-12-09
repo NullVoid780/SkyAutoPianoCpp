@@ -30,7 +30,9 @@ constexpr qreal kMinTile = 8;
 constexpr qreal kMinLetterTile = 15;
 constexpr qreal kTileRadius = 5;
 constexpr qreal kRadius = 6;
-const QColor kAccent = keyAccentColor();
+constexpr qreal kRowLineShare = 0.235;
+constexpr qreal kBeatLineShare = 0.5;
+constexpr qreal kStepLineShare = 0.2;
 
 QColor rowColor(int key)
 {
@@ -313,30 +315,33 @@ void TimelineView::paintGrid(QPainter &painter, const QRectF &roll, int firstCol
 {
     const Theme &theme = currentTheme();
     const qreal row = rowHeight();
-    painter.fillRect(roll, theme.gridColor);
+    const EditorPalette &e = theme.editor;
+    const QColor accent = keyAccentColor();
+    painter.fillRect(roll, e.timelineFill);
     const int bar = m_grid.subdivision() * kBeatsPerBar;
 
     for (int column = firstColumn; column <= lastColumn; ++column) {
         const qreal x = kGutter + column * m_columnWidth - m_scroll;
         if ((column / bar) % 2 == 1) {
-            painter.fillRect(QRectF(x, roll.top(), m_columnWidth, roll.height()), blend(theme.gridColor, theme.fontColor, 0.035));
+            painter.fillRect(QRectF(x, roll.top(), m_columnWidth, roll.height()), e.timelineStripe);
         }
     }
     for (int key = 0; key < EditorDocument::kKeyCount; key += 7) {
         const qreal y = yOfKey(key) - row / 2;
-        painter.fillRect(QRectF(roll.left(), y, roll.width(), row), blend(theme.gridColor, theme.activeColor, 0.10));
+        painter.fillRect(QRectF(roll.left(), y, roll.width(), row), e.timelineOctave);
     }
     if (m_first >= 0) {
         const qreal x = kGutter + m_first * m_columnWidth - m_scroll;
-        painter.fillRect(QRectF(x, roll.top(), (m_last - m_first + 1) * m_columnWidth, roll.height()),
-                         withAlpha(kAccent, 0.16));
+        painter.fillRect(
+            QRectF(x, roll.top(), (m_last - m_first + 1) * m_columnWidth, roll.height()),
+            withAlpha(accent, 0.16));
     }
     if (m_editable && m_hoverColumn >= 0 && m_hoverKey >= 0 && m_drag == Drag::None) {
         const qreal x = kGutter + m_hoverColumn * m_columnWidth - m_scroll;
         painter.fillRect(QRectF(x, yOfKey(m_hoverKey) - row / 2, m_columnWidth, row), theme.gridHoverColor);
     }
 
-    QPen line(blend(theme.gridColor, theme.fontColor, 0.08), 1);
+    QPen line(blend(e.timelineFill, e.timelineLine, kRowLineShare), 1);
     painter.setPen(line);
     for (int key = 1; key < EditorDocument::kKeyCount; ++key) {
         const qreal y = std::round(roll.top() + key * row) + 0.5;
@@ -344,21 +349,22 @@ void TimelineView::paintGrid(QPainter &painter, const QRectF &roll, int firstCol
     }
     for (int column = firstColumn; column <= lastColumn + 1; ++column) {
         const qreal x = std::round(kGutter + column * m_columnWidth - m_scroll) + 0.5;
-        qreal strength = 0.07;
+        qreal strength = kStepLineShare;
         if (column % bar == 0) {
-            strength = 0.34;
+            strength = 1.0;
         } else if (column % m_grid.subdivision() == 0) {
-            strength = 0.17;
+            strength = kBeatLineShare;
         }
-        line.setColor(blend(theme.gridColor, theme.fontColor, strength));
+        line.setColor(blend(e.timelineFill, e.timelineLine, strength));
         painter.setPen(line);
         painter.drawLine(QPointF(x, roll.top()), QPointF(x, roll.bottom()));
     }
 
     if (m_cursor >= 0) {
         const qreal x = kGutter + m_cursor * m_columnWidth - m_scroll;
-        painter.fillRect(QRectF(x, roll.top(), m_columnWidth, roll.height()), withAlpha(kAccent, 0.10));
-        painter.setPen(QPen(kAccent, kCursorWidth));
+        painter.fillRect(QRectF(x, roll.top(), m_columnWidth, roll.height()),
+                         withAlpha(accent, 0.10));
+        painter.setPen(QPen(accent, kCursorWidth));
         painter.setBrush(Qt::NoBrush);
         painter.drawPath(roundedPath(QRectF(x + 1, roll.top() + 1, m_columnWidth - 2, roll.height() - 2), 4));
     }
@@ -379,6 +385,7 @@ void TimelineView::paintNotes(QPainter &painter, const QRectF &roll)
     const auto &notes = m_document->notes();
     const bool dragging = (m_drag == Drag::Note || m_drag == Drag::Hold) && m_dragMoved;
     const bool letters = tile >= kMinLetterTile;
+    const QColor accent = keyAccentColor();
     const QFont letterFont = FontLoader::font(std::clamp(static_cast<int>(tile * 0.55), 9, 15), QFont::Bold);
     painter.setFont(letterFont);
 
@@ -397,7 +404,7 @@ void TimelineView::paintNotes(QPainter &painter, const QRectF &roll)
         }
         const QRectF rect(x - tile / 2, y - tile / 2, tile, tile);
         if (ghost) {
-            painter.setPen(QPen(kAccent, 2));
+            painter.setPen(QPen(accent, 2));
             painter.setBrush(withAlpha(color, 0.45));
         } else {
             painter.setPen(QPen(color.darker(125), 1));
@@ -420,7 +427,7 @@ void TimelineView::paintNotes(QPainter &painter, const QRectF &roll)
             const qreal x = xOfNote(note.time);
             const qreal y = yOfKey(note.key);
             painter.setPen(Qt::NoPen);
-            painter.setBrush(withAlpha(kAccent, 0.35));
+            painter.setBrush(withAlpha(accent, 0.35));
             painter.drawRoundedRect(QRectF(x - tile / 2 - 4, y - tile / 2 - 4, tile + 8, tile + 8), kTileRadius + 3,
                                     kTileRadius + 3);
         }
@@ -440,13 +447,14 @@ void TimelineView::paintPlayhead(QPainter &painter, const QRectF &roll)
     if (x < roll.left() || x > roll.right()) {
         return;
     }
+    const QColor accent = keyAccentColor();
     painter.save();
     painter.setPen(Qt::NoPen);
-    painter.fillRect(QRectF(x - 3, roll.top(), 6, roll.height()), withAlpha(kAccent, 0.18));
-    painter.fillRect(QRectF(x - 1, roll.top(), 2, roll.height()), kAccent);
+    painter.fillRect(QRectF(x - 3, roll.top(), 6, roll.height()), withAlpha(accent, 0.18));
+    painter.fillRect(QRectF(x - 1, roll.top(), 2, roll.height()), accent);
     QPolygonF marker;
     marker << QPointF(x - 6, roll.top() - 9) << QPointF(x + 6, roll.top() - 9) << QPointF(x, roll.top() - 1);
-    painter.setBrush(kAccent);
+    painter.setBrush(accent);
     painter.drawPolygon(marker);
     painter.restore();
 }
@@ -455,7 +463,8 @@ void TimelineView::paintRuler(QPainter &painter, int firstColumn, int lastColumn
 {
     const Theme &theme = currentTheme();
     const QRectF ruler = rulerRect();
-    painter.fillRect(ruler, theme.background);
+    const QColor base = theme.editor.timelineRuler;
+    painter.fillRect(ruler, base);
     painter.save();
     painter.setClipRect(ruler);
     const int bar = m_grid.subdivision() * kBeatsPerBar;
@@ -468,21 +477,22 @@ void TimelineView::paintRuler(QPainter &painter, int firstColumn, int lastColumn
     for (int column = firstColumn; column <= lastColumn; ++column) {
         const qreal x = kGutter + column * m_columnWidth - m_scroll;
         if (column % bar == 0) {
-            painter.setPen(QPen(blend(theme.background, theme.fontColor, 0.45), 1));
+            painter.setPen(QPen(blend(base, theme.fontColor, 0.45), 1));
             painter.drawLine(QPointF(x + 0.5, ruler.bottom() - 7), QPointF(x + 0.5, ruler.bottom()));
             if ((column / bar) % barsPerLabel == 0) {
-                painter.setPen(blend(theme.background, theme.fontColor, 0.85));
+                painter.setPen(blend(base, theme.fontColor, 0.85));
                 painter.drawText(QRectF(x + 4, ruler.top(), kMinLabelSpacing, ruler.height() - 3),
                                  Qt::AlignLeft | Qt::AlignVCenter, rulerText(m_grid.timeOf(column), tenths));
             }
         } else if (column % m_grid.subdivision() == 0) {
-            painter.setPen(QPen(blend(theme.background, theme.fontColor, 0.25), 1));
+            painter.setPen(QPen(blend(base, theme.fontColor, 0.25), 1));
             painter.drawLine(QPointF(x + 0.5, ruler.bottom() - 4), QPointF(x + 0.5, ruler.bottom()));
         }
     }
     if (m_first >= 0) {
         const qreal x = kGutter + m_first * m_columnWidth - m_scroll;
-        painter.fillRect(QRectF(x, ruler.bottom() - 3, (m_last - m_first + 1) * m_columnWidth, 3), kAccent);
+        painter.fillRect(QRectF(x, ruler.bottom() - 3, (m_last - m_first + 1) * m_columnWidth, 3),
+                         keyAccentColor());
     }
     painter.restore();
 }
@@ -490,7 +500,8 @@ void TimelineView::paintRuler(QPainter &painter, int firstColumn, int lastColumn
 void TimelineView::paintGutter(QPainter &painter)
 {
     const Theme &theme = currentTheme();
-    painter.fillRect(QRectF(0, 0, kGutter, height()), theme.background);
+    const QColor base = theme.editor.timelineRuler;
+    painter.fillRect(QRectF(0, 0, kGutter, height()), base);
     const qreal row = rowHeight();
     const bool caps = row >= 16;
     const qreal cap = caps ? std::min(row - 4, qreal(24)) : row;
@@ -502,7 +513,7 @@ void TimelineView::paintGutter(QPainter &painter)
         const qreal y = yOfKey(key);
         const QRectF rect(kGutter - cap - 6, y - cap / 2, cap, cap);
         if (!caps) {
-            painter.setPen(active ? color : blend(theme.background, theme.fontColor, 0.75));
+            painter.setPen(active ? color : blend(base, theme.fontColor, 0.75));
             painter.drawText(QRectF(0, y - row / 2, kGutter - 8, row), Qt::AlignRight | Qt::AlignVCenter,
                              keyLabel(key));
             continue;
@@ -510,7 +521,7 @@ void TimelineView::paintGutter(QPainter &painter)
         painter.setPen(active ? Qt::NoPen : QPen(withAlpha(color, 0.7), 1.2));
         painter.setBrush(active ? color : withAlpha(color, 0.12));
         painter.drawRoundedRect(rect, 4, 4);
-        painter.setPen(active ? keyInkColor(color) : blend(theme.background, theme.fontColor, 0.9));
+        painter.setPen(active ? keyInkColor(color) : blend(base, theme.fontColor, 0.9));
         painter.drawText(rect, Qt::AlignCenter, keyLabel(key));
     }
 }
@@ -526,7 +537,8 @@ void TimelineView::rebuildMinimap()
     m_minimapCache.fill(Qt::transparent);
     QPainter painter(&m_minimapCache);
     preparePainter(painter);
-    painter.fillPath(roundedPath(QRectF(0, 0, map.width(), map.height()), kRadius), theme.gridColor);
+    painter.fillPath(roundedPath(QRectF(0, 0, map.width(), map.height()), kRadius),
+                     theme.editor.timelineFill);
     if (m_document && !m_document->empty()) {
         const double total = contentColumns() * m_grid.slotMs();
         const qreal rowStep = (map.height() - 6) / EditorDocument::kKeyCount;
@@ -559,12 +571,13 @@ void TimelineView::paintMinimap(QPainter &painter)
     const qreal left = map.left() + m_scroll / total * map.width();
     const qreal width = std::max<qreal>(6, rollRect().width() / total * map.width());
     const QRectF view(left, map.top() + 1, std::min(width, map.right() - left), map.height() - 2);
-    painter.setPen(QPen(kAccent, 1.5));
-    painter.setBrush(withAlpha(kAccent, 0.15));
+    const QColor accent = keyAccentColor();
+    painter.setPen(QPen(accent, 1.5));
+    painter.setBrush(withAlpha(accent, 0.15));
     painter.drawRoundedRect(view, 4, 4);
     if (m_cursor >= 0) {
         const qreal x = map.left() + (m_cursor + 0.5) * m_columnWidth / total * map.width();
-        painter.setPen(QPen(kAccent, 1));
+        painter.setPen(QPen(accent, 1));
         painter.drawLine(QPointF(x, map.top() + 2), QPointF(x, map.bottom() - 2));
     }
 }

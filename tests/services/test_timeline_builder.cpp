@@ -105,3 +105,24 @@ TEST_CASE("prepared playback notes are trimmed and collation-sorted")
     CHECK(notes[0].key == ",");
     CHECK(notes[1].key == "y");
 }
+
+TEST_CASE("the timeline uses the chosen press length and chord spread")
+{
+    const KeyMap keyMap({{0.0, {"y", "u"}}, {1000.0, {}}});
+    TimelineOptions options{0.0, false, 1000.0};
+    options.pressMs = 60.0;
+    options.chordStepMs = 10.0;
+    const auto chords = buildKeyMapTimeline(keyMap, options, identity);
+    REQUIRE(chords.size() == 4);
+    CHECK(chords[0] == TimelineEvent{0.0, "y", true});
+    CHECK(chords[1] == TimelineEvent{10.0, "u", true});
+    CHECK(chords[2] == TimelineEvent{60.0, "y", false});
+    CHECK(chords[3] == TimelineEvent{70.0, "u", false});
+
+    options.chordStepMs = 0.0;
+    const auto notes = buildNoteTimeline({{0, "y", 0}, {0, "u", 0}}, options, identity);
+    REQUIRE(notes.size() == 4);
+    CHECK(notes[0].songTime == 0.0);
+    CHECK(notes[1].songTime == 0.0);
+    CHECK(notes[2] == TimelineEvent{60.0, "y", false});
+}

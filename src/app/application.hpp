@@ -14,6 +14,7 @@ namespace sky {
 
 class ChangelogPanel;
 class ConfirmDialog;
+class InstrumentWatcher;
 class IssueRecorder;
 class LegacyMigrationCoordinator;
 class SkyWindowWatcher;
@@ -63,6 +64,8 @@ private:
     void openEditor(int libraryIndex);
     void updateCrashState();
     void updateSkyStatus();
+    void updateShortcutGate();
+    void applyRetention();
     void showPendingChangelog();
     void presentReleaseNotes(const std::string &version, const std::string &knownNotes);
     void requestRelaunch();
@@ -102,7 +105,11 @@ private:
     QPointer<QuickStart> m_quickStart;
     IssueRecorder *m_recorder = nullptr;
     SkyWindowWatcher *m_skyWatcher = nullptr;
+    InstrumentWatcher *m_instrument = nullptr;
     bool m_skyHeld = false;
+    bool m_shortcutsGated = false;
+    int m_keptLogFiles = 0;
+    int m_keptCrashReports = 0;
     QPointer<RecordingBar> m_recordingBar;
     QPointer<IssueReportWindow> m_reportWindow;
     QPointer<ConfirmDialog> m_removalDialog;

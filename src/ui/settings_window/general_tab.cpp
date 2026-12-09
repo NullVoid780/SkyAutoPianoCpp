@@ -40,7 +40,8 @@ const char *languageName(const char *code) {
 
 GeneralTab::GeneralTab(QWidget *parent)
     : QWidget(parent), m_autoSave(new ToggleSwitch(this)), m_minimizeOnPlay(new ToggleSwitch(this)),
-      m_pauseWhenUnfocused(new ToggleSwitch(this)), m_playbackMode(new SelectBox(this)),
+      m_pauseWhenUnfocused(new ToggleSwitch(this)), m_pauseWhenInstrumentClosed(new ToggleSwitch(this)),
+      m_playbackMode(new SelectBox(this)),
       m_language(new SelectBox(this)) {
     auto *header = new TabHeader(
         QStringLiteral("sliders"), [] { return currentTheme().settings.navIconSliders; },
@@ -67,6 +68,11 @@ GeneralTab::GeneralTab(QWidget *parent)
                         tr("Wait for the game before playing, and pause if you switch to another "
                            "window so keys never type into it."),
                         m_pauseWhenUnfocused, this);
+    auto *instrument = new SettingsRow(
+        QStringLiteral("music-note-list"), tr("Pause When the Instrument Is Closed"),
+        tr("Only press keys while the instrument is open in Sky. Opening chat or a menu pauses "
+           "the song, and it carries on when the instrument is back."),
+        m_pauseWhenInstrumentClosed, this);
     auto *mode =
         new SettingsRow(QStringLiteral("music-note-beamed"), tr("Playback Mode"),
                         tr("Choose how notes are timed while a song plays."), m_playbackMode, this);
@@ -91,7 +97,7 @@ GeneralTab::GeneralTab(QWidget *parent)
     column->setSpacing(0);
     column->addWidget(header);
     column->addSpacing(kHeaderGap);
-    for (SettingsRow *row : {languageRow, autoSave, minimize, pause, mode, quickStart}) {
+    for (SettingsRow *row : {languageRow, autoSave, minimize, pause, instrument, mode, quickStart}) {
         column->addWidget(row);
         if (row != quickStart) {
             column->addSpacing(kRowGap);
@@ -144,6 +150,7 @@ void GeneralTab::load(const Config &config) {
     m_autoSave->setCheckedImmediately(config.panel.autoSave);
     m_minimizeOnPlay->setCheckedImmediately(config.panel.minimizeOnPlay);
     m_pauseWhenUnfocused->setCheckedImmediately(config.panel.pauseWhenUnfocused);
+    m_pauseWhenInstrumentClosed->setCheckedImmediately(config.panel.pauseWhenInstrumentClosed);
     const QSignalBlocker blocker(m_playbackMode);
     m_playbackMode->setCurrentIndex(config.panel.playbackMode == PlaybackMode::Strict ? 1 : 0);
 }
@@ -152,6 +159,7 @@ void GeneralTab::collect(Config &config) const {
     config.panel.autoSave = m_autoSave->isChecked();
     config.panel.minimizeOnPlay = m_minimizeOnPlay->isChecked();
     config.panel.pauseWhenUnfocused = m_pauseWhenUnfocused->isChecked();
+    config.panel.pauseWhenInstrumentClosed = m_pauseWhenInstrumentClosed->isChecked();
     config.panel.playbackMode =
         m_playbackMode->currentIndex() == 1 ? PlaybackMode::Strict : PlaybackMode::Lite;
 }

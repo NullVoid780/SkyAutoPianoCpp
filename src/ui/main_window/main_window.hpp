@@ -3,6 +3,8 @@
 #include <functional>
 #include <string>
 
+#include <QList>
+#include <QUrl>
 #include <QWidget>
 
 #include "model/toast.hpp"
@@ -18,6 +20,7 @@ namespace sky {
 class BulkToolbar;
 class ConfigService;
 class ConfirmPopup;
+class DropOverlay;
 class ElevationLayer;
 class ExpandReveal;
 class ExpandableSearch;
@@ -71,6 +74,7 @@ signals:
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     enum class MenuContext { Sheet, Playlist };
@@ -94,6 +98,8 @@ private:
     void addSelectionToPlaylist();
     void deleteSelection();
     void importSheets();
+    bool handleDragEvent(QEvent *event);
+    void importDroppedUrls(const QList<QUrl> &urls);
     void positionOverlays();
     void alignSearchWithNavToggle();
     bool textInputHasFocus() const;
@@ -127,6 +133,7 @@ private:
     PlaylistPicker *m_picker = nullptr;
     ConfirmPopup *m_confirm = nullptr;
     ToastHost *m_toasts = nullptr;
+    DropOverlay *m_dropOverlay = nullptr;
 
     LibraryTab m_tab = LibraryTab::AllSongs;
     std::string m_activePlaylistId;
@@ -135,6 +142,8 @@ private:
     MenuContext m_menuContext = MenuContext::Sheet;
     int m_menuLibraryIndex = -1;
     std::string m_menuPlaylistId;
+    bool m_dropSession = false;
+    bool m_dropAcceptable = false;
 };
 
 }  // namespace sky

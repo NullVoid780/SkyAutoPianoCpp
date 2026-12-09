@@ -1,6 +1,7 @@
 #include "app/application.hpp"
 
 #include <algorithm>
+#include <thread>
 #include <utility>
 
 #include <QApplication>
@@ -12,6 +13,7 @@
 #include <QThreadPool>
 #include <QTimer>
 
+#include "app/instrument_watcher.hpp"
 #include "app/issue_recorder.hpp"
 #include "app/legacy_migration_coordinator.hpp"
 #include "app/sky_window_watcher.hpp"
@@ -97,6 +99,8 @@ Application::Application()
       m_themeLibrary(std::make_unique<ThemeLibraryService>(Paths::dataDirectory())),
       m_themes(std::make_unique<ThemeController>(*m_uiState, *m_config, *m_themeLibrary)) {
     m_config->load();
+    applyRetention();
+    connect(m_config.get(), &ConfigService::changed, this, &Application::applyRetention);
     m_uiState->load();
     m_playlists->load();
     m_library->load();
@@ -182,10 +186,21 @@ void Application::wire() {
     });
     connect(m_playback.get(), &PlaybackService::started, this, &Application::updateCrashState);
     m_skyWatcher = new SkyWindowWatcher(this);
+    m_instrument = new InstrumentWatcher(this);
     connect(m_skyWatcher, &SkyWindowWatcher::stateChanged, this, &Application::updateSkyStatus);
+    connect(m_instrument, &InstrumentWatcher::stateChanged, this, [this] {
+        Logger::info("playback", m_instrument->state() == InstrumentWatcher::State::Hidden
+                                     ? "instrument closed, holding keys"
+                                     : "instrument open");
+        updateSkyStatus();
+    });
     connect(m_player.get(), &PlayerController::playingChanged, this, &Application::updateSkyStatus);
     connect(m_config.get(), &ConfigService::changed, this, &Application::updateSkyStatus);
     updateSkyStatus();
+    connect(m_skyWatcher, &SkyWindowWatcher::stateChanged, this, &Application::updateShortcutGate);
+    connect(m_config.get(), &ConfigService::changed, this, &Application::updateShortcutGate);
+    connect(qApp, &QGuiApplication::applicationStateChanged, this,
+            &Application::updateShortcutGate);
     connect(m_playback.get(), &PlaybackService::stopped, this, &Application::updateCrashState);
     connect(m_config.get(), &ConfigService::changed, this, &Application::updateCrashState);
     connect(m_library.get(), &LibraryService::changed, this, &Application::updateCrashState);
@@ -239,7 +254,14 @@ void Application::updateSkyStatus() {
     const SkyWindowState state = m_skyWatcher->state();
     const bool playing = m_player->isPlaying();
     const bool pauseEnabled = m_config->panel().pauseWhenUnfocused;
-    const bool hold = pauseEnabled && state != SkyWindowState::Foreground;
+    const bool watchInstrument = m_config->panel().pauseWhenInstrumentClosed && playing &&
+                                 state == SkyWindowState::Foreground;
+    m_instrument->setActive(watchInstrument);
+    const bool instrumentClosed =
+        watchInstrument && m_instrument->state() == InstrumentWatcher::State::Hidden;
+    const bool skyHold = pauseEnabled && state != SkyWindowState::Foreground;
+    const bool hold = skyHold ||
+                      (watchInstrument && m_instrument->state() != InstrumentWatcher::State::Shown);
     m_playback->setHeld(hold);
 
     enum Tone { Good = 0, Warning = 1, Idle = 2 };
@@ -248,6 +270,13 @@ void Application::updateSkyStatus() {
     int tone = Idle;
     switch (state) {
     case SkyWindowState::Foreground:
+        if (instrumentClosed) {
+            text = tr("Paused, open your instrument");
+            tip = tr("The song waits while the instrument is closed, like when you open chat. Open "
+                     "it again and the song carries on.");
+            tone = Warning;
+            break;
+        }
         text = playing ? tr("Playing in Sky") : tr("Sky ready");
         tip = tr("Sky is open and in front.");
         tone = Good;
@@ -269,7 +298,7 @@ void Application::updateSkyStatus() {
     }
     m_mainWindow->setSkyStatus(text, tone, tip);
 
-    const bool held = playing && hold;
+    const bool held = playing && skyHold;
     if (held && !m_skyHeld) {
         m_toasts->show(
             ToastType::Warning,
@@ -280,6 +309,34 @@ void Application::updateSkyStatus() {
             kDefaultToastMs);
     }
     m_skyHeld = held;
+}
+
+void Application::applyRetention() {
+    const AdvancedConfig advanced = ConfigService::sanitizeAdvanced(m_config->advanced());
+    if (advanced.keepLogFiles != m_keptLogFiles) {
+        m_keptLogFiles = advanced.keepLogFiles;
+        Logger::setKeptFiles(static_cast<std::size_t>(m_keptLogFiles));
+    }
+    if (advanced.keepCrashReports != m_keptCrashReports) {
+        m_keptCrashReports = advanced.keepCrashReports;
+        const auto keep = static_cast<std::size_t>(m_keptCrashReports);
+        std::thread([keep] { pruneCrashReports(crashDirectory(), keep); }).detach();
+    }
+}
+
+void Application::updateShortcutGate() {
+    const bool gate = m_config->advanced().shortcutsOnlyInSky &&
+                      m_skyWatcher->state() != SkyWindowState::Foreground &&
+                      QGuiApplication::applicationState() != Qt::ApplicationActive;
+    if (gate == m_shortcutsGated) {
+        return;
+    }
+    m_shortcutsGated = gate;
+    if (gate) {
+        m_shortcuts->suspend();
+    } else {
+        m_shortcuts->resume();
+    }
 }
 
 void Application::updateCrashState() {
@@ -789,6 +846,7 @@ void Application::start(bool afterCrash) {
     m_mainWindow->show();
     m_mainWindow->setFocus();
     m_shortcuts->registerAll();
+    updateShortcutGate();
     if (m_library->size() > 0) {
         m_player->selectLocal(0, false);
     }

@@ -42,6 +42,7 @@ private:
     ToggleSwitch *m_autoSave;
     ToggleSwitch *m_minimizeOnPlay;
     ToggleSwitch *m_pauseWhenUnfocused;
+    ToggleSwitch *m_pauseWhenInstrumentClosed;
     SelectBox *m_playbackMode;
     SelectBox *m_language;
     QPointer<ConfirmPopup> m_confirm;

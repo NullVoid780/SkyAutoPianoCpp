@@ -15,8 +15,11 @@
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <utility>
 #include <vector>
+
+#include "core/log_files.hpp"
 
 namespace sky {
 
@@ -130,6 +133,10 @@ bool writeCrashArchive(const std::filesystem::path &target, const CrashArchiveIn
         }
     }
     manifest["environment"] = environmentFor(input.report, input.appHome);
+    const std::optional<std::filesystem::path> logFile = findSessionLog(input.appHome / "logs", input.processId);
+    if (logFile) {
+        manifest["logFile"] = logFile->filename().string();
+    }
 
     std::vector<std::pair<std::string, std::string>> entries;
     entries.emplace_back("report.json", manifest.dump(2));
@@ -148,7 +155,7 @@ bool writeCrashArchive(const std::filesystem::path &target, const CrashArchiveIn
             entries.emplace_back(name, std::move(*bytes));
         }
     }
-    entries.emplace_back("log.txt", readTail(input.appHome / "logs" / "skyautopiano.log", kLogTailBytes));
+    entries.emplace_back("log.txt", logFile ? readTail(*logFile, kLogTailBytes) : std::string());
 
     std::FILE *handle = nullptr;
     if (_wfopen_s(&handle, target.c_str(), L"wb") != 0 || !handle) {

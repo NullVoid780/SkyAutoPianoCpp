@@ -12,6 +12,7 @@
 #include <mutex>
 #include <string>
 
+#include "core/log_files.hpp"
 #include "core/string_utils.hpp"
 #include "core/time_utils.hpp"
 
@@ -34,11 +35,14 @@ bool isBreadcrumbCategory(std::string_view category)
     return std::find(kBreadcrumbCategories.begin(), kBreadcrumbCategories.end(), category) !=
            kBreadcrumbCategories.end();
 }
-constexpr int kBackupCount = 3;
-
 struct LoggerState {
     std::mutex mutex;
+    std::filesystem::path folder;
     std::filesystem::path path;
+    LogStamp stamp;
+    std::uint32_t processId = 0;
+    int part = 1;
+    std::size_t kept = kKeptLogFiles;
     std::ofstream stream;
     std::uintmax_t written = 0;
 };
@@ -64,24 +68,20 @@ std::string_view levelName(LogLevel level)
     return "INFO";
 }
 
-std::filesystem::path backupPath(const std::filesystem::path &path, int index)
+void openPartLocked(LoggerState &s)
 {
-    std::filesystem::path backup = path;
-    backup += L"." + std::to_wstring(index);
-    return backup;
+    s.path = s.folder / sessionLogName(s.stamp, s.processId, s.part);
+    s.stream.open(s.path, std::ios::binary | std::ios::app);
+    std::error_code ec;
+    s.written = std::filesystem::exists(s.path, ec) ? std::filesystem::file_size(s.path, ec) : 0;
+    pruneLogFiles(s.folder, s.kept, s.path);
 }
 
 void rotateLocked(LoggerState &s)
 {
     s.stream.close();
-    std::error_code ec;
-    std::filesystem::remove(backupPath(s.path, kBackupCount), ec);
-    for (int i = kBackupCount - 1; i >= 1; --i) {
-        std::filesystem::rename(backupPath(s.path, i), backupPath(s.path, i + 1), ec);
-    }
-    std::filesystem::rename(s.path, backupPath(s.path, 1), ec);
-    s.stream.open(s.path, std::ios::binary | std::ios::trunc);
-    s.written = 0;
+    ++s.part;
+    openPartLocked(s);
 }
 
 void qtMessageHandler(QtMsgType type, const QMessageLogContext &context, const QString &message)
@@ -108,15 +108,39 @@ void qtMessageHandler(QtMsgType type, const QMessageLogContext &context, const Q
 
 }  // namespace
 
-void Logger::init(const std::filesystem::path &file)
+void Logger::init(const std::filesystem::path &folder)
 {
     LoggerState &s = state();
     std::lock_guard lock(s.mutex);
     std::error_code ec;
-    std::filesystem::create_directories(file.parent_path(), ec);
-    s.path = file;
-    s.stream.open(file, std::ios::binary | std::ios::app);
-    s.written = std::filesystem::exists(file, ec) ? std::filesystem::file_size(file, ec) : 0;
+    std::filesystem::create_directories(folder, ec);
+    if (s.stream.is_open()) {
+        s.stream.close();
+    }
+    SYSTEMTIME now{};
+    GetLocalTime(&now);
+    s.folder = folder;
+    s.stamp = LogStamp{now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond};
+    s.processId = GetCurrentProcessId();
+    s.part = 1;
+    openPartLocked(s);
+}
+
+void Logger::setKeptFiles(std::size_t count)
+{
+    LoggerState &s = state();
+    std::lock_guard lock(s.mutex);
+    s.kept = std::max<std::size_t>(1, count);
+    if (!s.folder.empty()) {
+        pruneLogFiles(s.folder, s.kept, s.path);
+    }
+}
+
+std::filesystem::path Logger::currentFile()
+{
+    LoggerState &s = state();
+    std::lock_guard lock(s.mutex);
+    return s.path;
 }
 
 void Logger::installQtMessageHandler()

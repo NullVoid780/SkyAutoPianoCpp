@@ -158,3 +158,17 @@ TEST_CASE("every mini player control click maps to its real action") {
           MiniPlayerAction::None);
     CHECK(miniPlayerControlAction(MiniPlayerControl::Next, false) == MiniPlayerAction::None);
 }
+
+TEST_CASE("only the pill body double-clicks back to the main window") {
+    // The body is the stand-in for the app, so a double-click there asks
+    // for the main window. A double-click on a control is just two quick
+    // uses of that control and must not restore anything out from under
+    // the user. The playlist panel is its own window with no double-click
+    // handler at all, so song rows can't restore either.
+    CHECK(miniPlayerDoubleClickRestores(MiniPlayerControl::None));
+    for (const auto control : {MiniPlayerControl::Previous, MiniPlayerControl::Play,
+                               MiniPlayerControl::Next, MiniPlayerControl::Queue,
+                               MiniPlayerControl::Hide}) {
+        CHECK(!miniPlayerDoubleClickRestores(control));
+    }
+}

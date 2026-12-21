@@ -165,6 +165,12 @@ void Application::wire() {
     connect(m_changelog, &Overlay::closed, this, [this] { m_updates->markChangelogShown(); });
     window->installEventFilter(this);
     updateMiniPlayerPresence();
+    // Double-clicking the pill reuses the same restore path as a second
+    // launch (Application::activate): un-minimize or show, raise, focus.
+    // The event filter above then reports the window open, so the pill
+    // puts itself away through its one visibility rule.
+    connect(m_miniPlayer.get(), &MiniPlayerWindow::restoreRequested, window,
+            &MainWindow::bringToFront);
     connect(m_library.get(), &LibraryService::importFinished, window,
             [window](const ImportSummary &summary) {
                 window->showToast(LibraryService::importToast(summary));

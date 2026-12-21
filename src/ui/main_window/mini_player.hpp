@@ -114,6 +114,9 @@ private:
 enum class MiniPlayerControl { None, Previous, Play, Next, Queue, Hide };
 enum class MiniPlayerAction { None, Previous, TogglePlay, Next, ToggleQueue, Hide };
 MiniPlayerAction miniPlayerControlAction(MiniPlayerControl control, bool localTarget);
+// A double-click restores the main window only from the pill body. Landing
+// on a control means the user was working that control, not asking for the app.
+bool miniPlayerDoubleClickRestores(MiniPlayerControl control);
 
 class MiniPlayerWindow final : public QWidget {
     Q_OBJECT
@@ -123,11 +126,15 @@ public:
 
     void setMainWindowPresence(MainWindowPresence presence);
 
+signals:
+    void restoreRequested();
+
 protected:
     void paintEvent(QPaintEvent *event) override;
     void enterEvent(QEnterEvent *event) override;
     void leaveEvent(QEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
+    void mouseDoubleClickEvent(QMouseEvent *event) override;
     void mouseMoveEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
     void showEvent(QShowEvent *event) override;

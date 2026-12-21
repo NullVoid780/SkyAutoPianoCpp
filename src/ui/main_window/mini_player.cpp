@@ -229,6 +229,10 @@ MiniPlayerAction miniPlayerControlAction(MiniPlayerControl control, bool localTa
     return MiniPlayerAction::None;
 }
 
+bool miniPlayerDoubleClickRestores(MiniPlayerControl control) {
+    return control == MiniPlayerControl::None;
+}
+
 QRect miniPlayerQueuePanelRect(const QRect &pill, const QSize &panel, const QRect &available) {
     // Upward is the requirement, not a preference: at the default
     // bottom-left spot the panel simply sits above the pill with a small
@@ -916,6 +920,29 @@ void MiniPlayerWindow::mousePressEvent(QMouseEvent *event) {
     m_maybeDrag = m_pressed == Control::None;
     m_dragging = false;
     update();
+    event->accept();
+}
+
+void MiniPlayerWindow::mouseDoubleClickEvent(QMouseEvent *event) {
+    if (event->button() != Qt::LeftButton ||
+        !miniPlayerDoubleClickRestores(controlAt(event->position()))) {
+        // Buttons stay buttons. Qt already delivered the first click of
+        // the pair through press and release, so the control did its job;
+        // the double-click itself adds nothing there.
+        QWidget::mouseDoubleClickEvent(event);
+        return;
+    }
+    // Qt sends this instead of a second press, and the first release
+    // already cleared the drag state, so a drag can never be mid-flight
+    // here. Clear it anyway before asking for the restore: the pill is
+    // about to hide itself, and it must not come back thinking the mouse
+    // is still holding it. The trailing release then finds no pressed
+    // control and no drag, so it does nothing.
+    m_dragging = false;
+    m_maybeDrag = false;
+    m_pressed = Control::None;
+    unsetCursor();
+    emit restoreRequested();
     event->accept();
 }
 

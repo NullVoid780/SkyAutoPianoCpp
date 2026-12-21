@@ -49,7 +49,9 @@ constexpr int kHeight = 46;
 constexpr qreal kInset = 1.0;
 constexpr qreal kCoverSize = 32.0;
 constexpr qreal kCoverRadius = 7.0;
-constexpr int kCoverGlyph = 15;
+// The auto-piano mark is wider than the old music note, so it gets a
+// little more of the 32 px circle; the circle and its margins don't move.
+constexpr int kCoverGlyph = 18;
 constexpr int kCoverCacheSide = 128;  // 4x the cover, for high-DPI screens
 constexpr qreal kTextRightPadding = 14.0;
 constexpr qreal kTextControlGap = 12.0;
@@ -1023,7 +1025,7 @@ void MiniPlayerWindow::paintEvent(QPaintEvent *) {
     painter.drawPath(roundedPath(pill.adjusted(0.5, 0.5, -0.5, -0.5), radius - 0.5));
 
     const QRectF cover = miniPlayerCoverRect(pill);
-    // Real covers keep the rounded-square treatment; the music-note
+    // Real covers keep the rounded-square treatment; the auto-piano
     // placeholder is a full circle, so it reads as an icon badge rather
     // than missing artwork. Both share one slot whose left, top, bottom
     // and text margins are all the same derived value.
@@ -1037,7 +1039,10 @@ void MiniPlayerWindow::paintEvent(QPaintEvent *) {
         gradient.setColorAt(0.0, blend(theme.cardFill, theme.hoverColor, 0.28));
         gradient.setColorAt(1.0, blend(theme.cardFill, theme.cardSelectedTint, 0.42));
         painter.fillRect(cover, gradient);
-        const QPixmap glyph = IconCache::pixmap(QStringLiteral("music-note-beamed"), kCoverGlyph,
+        // The app mark's piano keys with a play triangle where its circle
+        // sits: a piano playing itself, not generic music. One tinted
+        // silhouette, so every theme recolors it the way the note did.
+        const QPixmap glyph = IconCache::pixmap(QStringLiteral("auto-piano"), kCoverGlyph,
                                                 theme.hoverColor, devicePixelRatioF());
         painter.drawPixmap(
             QPointF(cover.center().x() - kCoverGlyph / 2.0, cover.center().y() - kCoverGlyph / 2.0),

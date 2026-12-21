@@ -848,5 +848,11 @@
   "Playback stops after this song ends. Click to enable Auto-next.": "曲の終了後に停止します。クリックで自動次の曲を有効にします。",
   "Auto-next is on: plays the next song automatically after finishing. Click to switch to Repeat 1.": "自動次の曲がオン：終了後に次の曲を自動で再生します。クリックで1曲リピートに切り替えます。",
   "Repeat 1 is on: replays this song after finishing. Click to switch to Shuffle.": "1曲リピートがオン：終了後にこの曲を繰り返し再生します。クリックでシャッフルに切り替えます。",
-  "Shuffle is on: plays a random song from the current list after finishing. Click to turn off.": "シャッフルがオン：終了後に現在のリストからランダムな曲を再生します。クリックでオフにします。"
+  "Shuffle is on: plays a random song from the current list after finishing. Click to turn off.": "シャッフルがオン：終了後に現在のリストからランダムな曲を再生します。クリックでオフにします。",
+  "Floating Mini Player": "フローティングミニプレーヤー",
+  "Keep a small player above other windows while a song is picked. It never takes keyboard focus from Sky.": "曲を選んでいる間、小さなプレーヤーを他のウィンドウの上に表示します。Sky からキーボードフォーカスを奪うことはありません。",
+  "Hide mini player": "ミニプレーヤーを隠す",
+  "Now playing": "再生中",
+  "Show playlist": "プレイリストを表示",
+  "Hide playlist": "プレイリストを隠す"
 }

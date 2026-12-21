@@ -306,6 +306,18 @@ void MainWindow::buildLayout() {
 
     m_services.player.setVisibleIndicesProvider(
         [this] { return showingLocalList() ? m_model->visibleIndices() : std::vector<int>{}; });
+    m_services.player.setVisibleListTitleProvider([this] {
+        if (!showingLocalList()) {
+            return QString();
+        }
+        if (m_tab == LibraryTab::Playlists) {
+            if (const Playlist *playlist = m_services.playlists.find(m_activePlaylistId)) {
+                return toQString(playlist->name);
+            }
+            return QString();
+        }
+        return LibraryModel::tabTitle(m_tab);
+    });
     connect(&m_services.player, &PlayerController::targetChanged, this, &MainWindow::refreshTarget);
     connect(&m_services.player, &PlayerController::positionChanged, m_footer,
             &PlayerFooter::setPosition);

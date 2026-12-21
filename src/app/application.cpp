@@ -48,6 +48,7 @@
 #include "ui/issue/issue_report_window.hpp"
 #include "ui/issue/recording_bar.hpp"
 #include "ui/main_window/main_window.hpp"
+#include "ui/main_window/mini_player.hpp"
 #include "ui/main_window/quick_start.hpp"
 #include "ui/settings_window/confirm_dialog.hpp"
 #include "ui/settings_window/settings_window.hpp"
@@ -124,6 +125,9 @@ Application::Application()
     IssueRecorder::setDiagnosticsProvider([this] { return diagnostics(); });
     m_mainWindow = std::make_unique<MainWindow>(MainWindowServices{
         *m_library, *m_favorites, *m_recent, *m_playlists, *m_store, *m_config, *m_player});
+    // Deliberately parentless: an owned tool window would minimize with the
+    // main window, which is exactly when the pill is meant to stay visible.
+    m_miniPlayer = std::make_unique<MiniPlayerWindow>(*m_player, *m_config);
     wire();
 }
 
@@ -139,6 +143,7 @@ Application::~Application() {
     }
     m_playback->shutdown();
     m_library->waitForBackgroundWork();
+    m_miniPlayer.reset();
     m_mainWindow.reset();
 
     Logger::info("app", "shutdown");
@@ -159,6 +164,13 @@ void Application::wire() {
     m_changelog = new ChangelogPanel(window);
     connect(m_changelog, &Overlay::closed, this, [this] { m_updates->markChangelogShown(); });
     window->installEventFilter(this);
+    updateMiniPlayerPresence();
+    // Double-clicking the pill reuses the same restore path as a second
+    // launch (Application::activate): un-minimize or show, raise, focus.
+    // The event filter above then reports the window open, so the pill
+    // puts itself away through its one visibility rule.
+    connect(m_miniPlayer.get(), &MiniPlayerWindow::restoreRequested, window,
+            &MainWindow::bringToFront);
     connect(m_library.get(), &LibraryService::importFinished, window,
             [window](const ImportSummary &summary) {
                 window->showToast(LibraryService::importToast(summary));
@@ -411,7 +423,32 @@ void Application::requestRelaunch() {
     QApplication::quit();
 }
 
+void Application::updateMiniPlayerPresence(const QEvent *event) {
+    if (!m_miniPlayer || !m_mainWindow) {
+        return;
+    }
+    // Show and Hide events can arrive before isVisible() settles, and
+    // start() selects a song right after showing the main window, so trust
+    // the event itself there. WindowStateChange already carries the new
+    // minimized state.
+    bool visible = m_mainWindow->isVisible();
+    if (event && event->type() == QEvent::Show) {
+        visible = true;
+    } else if (event && event->type() == QEvent::Hide) {
+        visible = false;
+    }
+    m_miniPlayer->setMainWindowPresence(!visible            ? MainWindowPresence::Hidden
+                                        : m_mainWindow->isMinimized()
+                                            ? MainWindowPresence::Minimized
+                                            : MainWindowPresence::Open);
+}
+
 bool Application::eventFilter(QObject *watched, QEvent *event) {
+    if (watched == m_mainWindow.get() &&
+        (event->type() == QEvent::Show || event->type() == QEvent::Hide ||
+         event->type() == QEvent::WindowStateChange)) {
+        updateMiniPlayerPresence(event);
+    }
     if (watched == m_mainWindow.get() && event->type() == QEvent::Close &&
         m_updates->isUpdating()) {
         event->ignore();

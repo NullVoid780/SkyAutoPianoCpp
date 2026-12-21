@@ -1,8 +1,11 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -31,6 +34,7 @@ struct StoreSource {
     std::string source = "sky-sheet-store";
     std::string sourceId;
     std::string sourceUrl;
+    std::string coverUrl;
 };
 
 struct ImportFailure {
@@ -168,7 +172,27 @@ private:
                                   const std::string &displayName, Result<ParsedSheet> parsed,
                                   const std::optional<StoreSource> &source);
 
+    struct PendingStoreCommit {
+        std::shared_ptr<PreparedImport> prepared;
+        StoreSource source;
+        ImportCallback done;
+    };
+
+    // A Store commit whose list write is running on the write worker.
+    // Every other list mutation drains it before computing its own
+    // candidate, so listSheet.json has one writer and one order: no
+    // snapshot can reach disk after a newer edit has landed.
+    struct ActiveStoreCommit {
+        PendingStoreCommit commit;
+        std::vector<SheetEntry> candidateEntries;
+        std::string createdFile;
+        std::shared_future<Result<void>> result;
+    };
+
     Result<void> writeList(const std::vector<SheetEntry> &entries) const;
+    void startNextStoreCommit();
+    void finishStoreCommit(bool startNext);
+    void drainStoreCommit();
     DeleteSummary commitDelete(const std::vector<int> &targetIndices,
                                std::vector<std::string> preFailedNames);
     void removeCreatedPayloads(const std::vector<std::string> &payloadFiles) const;
@@ -184,6 +208,12 @@ private:
     std::vector<std::shared_ptr<const StoredSheet>> m_payloads;
     std::shared_ptr<ReservationTracker> m_reservations;
     std::unique_ptr<QThreadPool> m_pool;
+    // One worker for listSheet.json commits, so rapid Store saves queue
+    // up in order instead of racing competing snapshots to disk.
+    std::unique_ptr<QThreadPool> m_writePool;
+    mutable std::mutex m_writeMutex;
+    std::deque<PendingStoreCommit> m_pendingStoreCommits;
+    std::optional<ActiveStoreCommit> m_activeStoreCommit;
 };
 
 }  // namespace sky

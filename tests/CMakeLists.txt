@@ -58,6 +58,7 @@ add_executable(skyautopiano_tests
     ui/test_editor_theme.cpp
     ui/test_frame_diff.cpp
     ui/test_key_capture.cpp
+    ui/test_mini_player.cpp
     ui/test_player_controller.cpp
     ui/test_sheet_drop.cpp
     ui/test_theme_catalog.cpp

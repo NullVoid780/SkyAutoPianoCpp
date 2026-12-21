@@ -110,6 +110,9 @@ OrderedJson ConfigService::defaults()
     config["panel"]["minimizeOnPlay"] = true;
     config["panel"]["pauseWhenUnfocused"] = true;
     config["panel"]["pauseWhenInstrumentClosed"] = true;
+    config["panel"]["miniPlayer"] = true;
+    config["panel"]["miniPlayerX"] = nullptr;
+    config["panel"]["miniPlayerY"] = nullptr;
     config["panel"]["playbackMode"] = "lite";
     config["keyboard"] = OrderedJson::object();
     config["keyboard"]["customKeyboard"] = false;
@@ -147,6 +150,13 @@ Config ConfigService::fromJson(const OrderedJson &json)
     config.panel.pauseWhenUnfocused = !panel.contains("pauseWhenUnfocused") || truthyMember(panel, "pauseWhenUnfocused");
     config.panel.pauseWhenInstrumentClosed =
         !panel.contains("pauseWhenInstrumentClosed") || truthyMember(panel, "pauseWhenInstrumentClosed");
+    config.panel.miniPlayer = !panel.contains("miniPlayer") || truthyMember(panel, "miniPlayer");
+    if (panel.contains("miniPlayerX") && isFiniteNumber(panel["miniPlayerX"])) {
+        config.panel.miniPlayerX = intMember(panel, "miniPlayerX", 0);
+    }
+    if (panel.contains("miniPlayerY") && isFiniteNumber(panel["miniPlayerY"])) {
+        config.panel.miniPlayerY = intMember(panel, "miniPlayerY", 0);
+    }
     config.panel.playbackMode = stringMember(panel, "playbackMode") == "lite" ? PlaybackMode::Lite : PlaybackMode::Strict;
 
     const OrderedJson &keyboard = section(json, "keyboard");
@@ -432,6 +442,15 @@ Result<OrderedJson> ConfigService::normalizeImported(const OrderedJson &current,
         }
         if (panel.contains("pauseWhenInstrumentClosed") && panel["pauseWhenInstrumentClosed"].is_boolean()) {
             target["pauseWhenInstrumentClosed"] = panel["pauseWhenInstrumentClosed"];
+        }
+        if (panel.contains("miniPlayer") && panel["miniPlayer"].is_boolean()) {
+            target["miniPlayer"] = panel["miniPlayer"];
+        }
+        for (const char *key : {"miniPlayerX", "miniPlayerY"}) {
+            if (panel.contains(key) && (panel[key].is_null() || isFiniteNumber(panel[key]))) {
+                target[key] = panel[key].is_null() ? OrderedJson(nullptr)
+                                                   : OrderedJson(intMember(panel, key, 0));
+            }
         }
         if (panel.contains("playbackMode") && (panel["playbackMode"] == "lite" || panel["playbackMode"] == "strict")) {
             target["playbackMode"] = panel["playbackMode"];

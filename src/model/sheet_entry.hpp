@@ -22,6 +22,7 @@ public:
     std::string source() const { return text("source"); }
     std::string sourceId() const { return text("sourceId"); }
     std::string sourceUrl() const { return text("sourceUrl"); }
+    std::string coverUrl() const { return text("coverUrl"); }
 
     double bpm() const { return jsMember(m_row, "bpm"); }
     double pitchLevel() const { return jsMember(m_row, "pitchLevel"); }

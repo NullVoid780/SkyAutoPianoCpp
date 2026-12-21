@@ -7,6 +7,7 @@
 #include <cmath>
 #include <set>
 
+#include "core/string_utils.hpp"
 #include "core/translator.hpp"
 #include "services/library/library_service.hpp"
 #include "services/library/recent_service.hpp"
@@ -34,13 +35,109 @@ PlayerController::PlayerController(LibraryService &library, IPlaybackPort &playb
     connect(&m_library, &LibraryService::payloadChanged, this, [this](int index) {
         if (m_target.kind == PlaybackTarget::Kind::Local && m_target.index == index &&
             !isPlaying()) {
-            selectLocal(index, false);
+            selectLocalInQueue(index, false, {});
         }
     });
 }
 
 void PlayerController::setVisibleIndicesProvider(VisibleIndices provider) {
     m_visible = std::move(provider);
+}
+
+void PlayerController::setVisibleListTitleProvider(VisibleListTitle provider) {
+    m_visibleTitle = std::move(provider);
+}
+
+PlayerController::CapturedQueue PlayerController::captureQueue(int selectedIndex) const {
+    CapturedQueue captured;
+    std::set<std::string> seen;
+    if (m_visible) {
+        for (const int index : m_visible()) {
+            if (const SheetEntry *entry = m_library.entry(index);
+                entry && seen.insert(entry->payloadFile()).second) {
+                captured.keys.push_back(entry->payloadFile());
+            }
+        }
+    }
+
+    if (!captured.keys.empty() && m_visibleTitle) {
+        captured.title = m_visibleTitle();
+    }
+
+    // The picked song anchors its own queue even if no local list was on
+    // screen (startup) or a filter somehow hid the card that was clicked.
+    if (const SheetEntry *entry = m_library.entry(selectedIndex);
+        entry && !seen.contains(entry->payloadFile())) {
+        captured.keys.insert(captured.keys.begin(), entry->payloadFile());
+    }
+    return captured;
+}
+
+std::vector<int> PlayerController::queueIndices() const {
+    std::vector<int> indices;
+    for (const std::string &key : m_queue.keys) {
+        if (const int index = m_library.indexOfPayload(key); index >= 0) {
+            indices.push_back(index);
+        }
+    }
+
+    // Deleting the playing song makes the library fallback the target,
+    // and that song may sit outside the captured queue. It anchors the
+    // list at the front rather than leaving the player pointing nowhere.
+    if (m_target.kind == PlaybackTarget::Kind::Local && m_library.entry(m_target.index) &&
+        std::find(indices.begin(), indices.end(), m_target.index) == indices.end()) {
+        indices.insert(indices.begin(), m_target.index);
+    }
+    return indices;
+}
+
+PlaybackQueue PlayerController::nowPlayingQueue() const {
+    PlaybackQueue queue;
+    if (m_target.kind == PlaybackTarget::Kind::None) {
+        return queue;
+    }
+    const auto display = [](const std::string &value, const char *fallback) {
+        return value.empty() || value == fallback ? tr(fallback) : toQString(value);
+    };
+    if (m_target.kind == PlaybackTarget::Kind::Remote) {
+        queue.title = tr("Now playing");
+        queue.songs.push_back(
+            {-1, display(m_target.name, "Untitled"), display(m_target.author, "Unknown"), true});
+        return queue;
+    }
+
+    queue.title = m_queue.title.isEmpty() ? tr("Now playing") : m_queue.title;
+    for (const int index : queueIndices()) {
+        const SheetEntry *entry = m_library.entry(index);
+        queue.songs.push_back({index, display(entry->name(), "Untitled"),
+                               display(entry->author(), "Unknown"), index == m_target.index});
+    }
+    return queue;
+}
+
+void PlayerController::restartSelection() {
+    if (!m_playing) {
+        return;
+    }
+    togglePlay();
+    setPosition(0);
+    m_loopTimer->start(static_cast<int>(loopDelaySeconds() * 1000));
+}
+
+void PlayerController::playQueueSong(int index) {
+    if (!m_library.entry(index)) {
+        return;
+    }
+    const bool wasPlaying = m_playing;
+    // A pick inside the queue the session already owns; recapturing here
+    // would let whatever tab happens to be open steal the queue back.
+    selectLocalInQueue(index, true, [this, wasPlaying] {
+        if (wasPlaying) {
+            restartSelection();
+        } else if (!m_playing) {
+            togglePlay();
+        }
+    });
 }
 
 double PlayerController::loopDelaySeconds() const {
@@ -69,13 +166,23 @@ void PlayerController::applyTarget(PlaybackTarget target) {
 }
 
 void PlayerController::selectLocal(int index, bool trackRecentPlay, std::function<void()> then) {
+    // A manual pick starts a new playback session, so the queue is
+    // captured from the screen right now, at click time. It only takes
+    // over if the payload actually loads.
+    selectLocalInQueue(index, trackRecentPlay, std::move(then), captureQueue(index));
+}
+
+void PlayerController::selectLocalInQueue(int index, bool trackRecentPlay,
+                                          std::function<void()> then,
+                                          std::optional<CapturedQueue> captured) {
     const SheetEntry *entry = m_library.entry(index);
     if (!entry) {
         return;
     }
     const quint64 token = ++m_selectionToken;
     const std::string key = entry->payloadFile();
-    m_library.loadPayloadAsync(index, [this, token, key, trackRecentPlay, then](auto loaded) {
+    m_library.loadPayloadAsync(index, [this, token, key, trackRecentPlay, then,
+                                       captured = std::move(captured)](auto loaded) mutable {
         if (token != m_selectionToken) {
             return;
         }
@@ -94,10 +201,15 @@ void PlayerController::selectLocal(int index, bool trackRecentPlay, std::functio
         target.index = current;
         target.payloadKey = key;
         target.name = row->name();
+        target.author = row->author();
         target.hasHoldNotes = row->hasHoldNotes() || payload.hasHoldNotes;
         target.keyMap = payload.keyMap;
         if (payload.hasHoldNotes && payload.playbackNotes) {
             target.notes = *payload.playbackNotes;
+        }
+        // The session changes only now, once the song is known to load.
+        if (captured) {
+            m_queue = std::move(*captured);
         }
         applyTarget(std::move(target));
         if (trackRecentPlay) {
@@ -109,12 +221,14 @@ void PlayerController::selectLocal(int index, bool trackRecentPlay, std::functio
     });
 }
 
-void PlayerController::setRemoteTarget(const std::string &name, KeyMap keyMap,
-                                       std::vector<PlaybackNote> notes) {
+void PlayerController::setRemoteTarget(const std::string &name, const std::string &author,
+                                       KeyMap keyMap, std::vector<PlaybackNote> notes) {
     ++m_selectionToken;
+    m_queue = {};  // Direct Store playback owns no local queue.
     PlaybackTarget target;
     target.kind = PlaybackTarget::Kind::Remote;
     target.name = name;
+    target.author = author;
     target.hasHoldNotes = !notes.empty();
     target.keyMap = std::move(keyMap);
     target.notes = std::move(notes);
@@ -123,6 +237,7 @@ void PlayerController::setRemoteTarget(const std::string &name, KeyMap keyMap,
 
 void PlayerController::clearTarget() {
     ++m_selectionToken;
+    m_queue = {};
     m_target = PlaybackTarget{};
     setPosition(0);
     emit targetChanged();
@@ -176,24 +291,14 @@ void PlayerController::onProgress(int second) {
 }
 
 int PlayerController::neighbour(int direction) const {
-    const int size = m_library.size();
-    if (size == 0 || !m_visible) {
+    const std::vector<int> queue = queueIndices();
+    if (queue.empty()) {
         return -1;
     }
-    const std::vector<int> visibleList = m_visible();
-    const std::set<int> visible(visibleList.begin(), visibleList.end());
-    int index = m_target.index + direction;
-    for (int searched = 0; searched < size; ++searched, index += direction) {
-        if (index < 0) {
-            index = size - 1;
-        } else if (index >= size) {
-            index = 0;
-        }
-        if (visible.contains(index)) {
-            return index;
-        }
-    }
-    return -1;
+    const auto it = std::find(queue.begin(), queue.end(), m_target.index);
+    const int at = it == queue.end() ? 0 : static_cast<int>(it - queue.begin());
+    const int size = static_cast<int>(queue.size());
+    return queue[static_cast<std::size_t>((at + direction + size) % size)];
 }
 
 void PlayerController::previous() {
@@ -204,7 +309,7 @@ void PlayerController::previous() {
     if (index < 0) {
         return;
     }
-    selectLocal(index, true, [this] {
+    selectLocalInQueue(index, true, [this] {
         if (!m_playing) {
             return;
         }
@@ -223,24 +328,13 @@ void PlayerController::next() {
     if (index < 0) {
         return;
     }
-    selectLocal(index, true, [this] {
-        if (!m_playing) {
-            return;
-        }
-        togglePlay();
-        setPosition(0);
-        m_loopTimer->start(static_cast<int>(loopDelaySeconds() * 1000));
-    });
+    selectLocalInQueue(index, true, [this] { restartSelection(); });
 }
 
 int PlayerController::randomNeighbour() const {
-    const int size = m_library.size();
-    if (size == 0 || !m_visible) {
-        return -1;
-    }
     std::vector<int> pool;
-    for (const int index : m_visible()) {
-        if (index >= 0 && index < size && index != m_target.index) {
+    for (const int index : queueIndices()) {
+        if (index != m_target.index) {
             pool.push_back(index);
         }
     }
@@ -259,14 +353,7 @@ void PlayerController::advanceRandom() {
     if (index < 0) {
         return;
     }
-    selectLocal(index, true, [this] {
-        if (!m_playing) {
-            return;
-        }
-        togglePlay();
-        setPosition(0);
-        m_loopTimer->start(static_cast<int>(loopDelaySeconds() * 1000));
-    });
+    selectLocalInQueue(index, true, [this] { restartSelection(); });
 }
 
 void PlayerController::seek(int seconds) {
@@ -274,10 +361,10 @@ void PlayerController::seek(int seconds) {
 }
 
 void PlayerController::cycleLoopMode() {
-    m_loopMode = m_loopMode == LoopMode::Off     ? LoopMode::All
-                 : m_loopMode == LoopMode::All   ? LoopMode::One
-                 : m_loopMode == LoopMode::One   ? LoopMode::Shuffle
-                                                 : LoopMode::Off;
+    m_loopMode = m_loopMode == LoopMode::Off   ? LoopMode::All
+                 : m_loopMode == LoopMode::All ? LoopMode::One
+                 : m_loopMode == LoopMode::One ? LoopMode::Shuffle
+                                               : LoopMode::Off;
     emit loopModeChanged(m_loopMode);
 }
 
@@ -288,14 +375,18 @@ void PlayerController::onLibraryChanged() {
     const int index = m_library.indexOfPayload(m_target.payloadKey);
     if (index >= 0) {
         m_target.index = index;
-        if (const SheetEntry *row = m_library.entry(index); row && row->name() != m_target.name) {
+        if (const SheetEntry *row = m_library.entry(index);
+            row && (row->name() != m_target.name || row->author() != m_target.author)) {
             m_target.name = row->name();
+            m_target.author = row->author();
             emit targetChanged();
         }
         return;
     }
     if (m_library.size() > 0) {
-        selectLocal(std::clamp(m_target.index, 0, m_library.size() - 1), false);
+        // Same fallback as before, inside the session's queue: a deletion
+        // is not a manual pick, so it must not recapture the screen.
+        selectLocalInQueue(std::clamp(m_target.index, 0, m_library.size() - 1), false, {});
     } else {
         clearTarget();
     }

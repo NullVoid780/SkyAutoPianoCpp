@@ -3,10 +3,12 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListView>
+#include <QMetaObject>
 #include <QMouseEvent>
 #include <QPointer>
 #include <QPushButton>
 #include <QStandardItemModel>
+#include <QThreadPool>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -241,7 +243,7 @@ void StoreView::render() {
     for (const StoreItem &item : m_items) {
         const StoreAvailability availability = storeAvailability(item);
         const bool playing = m_playingId == item.id;
-        const bool saving = m_savingId == item.id;
+        const bool saving = m_savingIds.contains(item.id);
         auto *row = new QStandardItem();
         row->setEditable(false);
         row->setData(toQString(item.title), StoreCardDelegate::TitleRole);
@@ -262,6 +264,30 @@ void StoreView::render() {
     m_pagination->setPages(m_page, empty ? 1 : totalPages(), busy);
 }
 
+void StoreView::updateRow(const std::string &id) {
+    // Flip one card's buttons in place. Rebuilding the whole model to
+    // change one label made Qt re-measure every card on each save.
+    for (int row = 0; row < m_model->rowCount(); ++row) {
+        QStandardItem *entry = m_model->item(row);
+        if (!entry || fromQString(entry->data(StoreCardDelegate::IdRole).toString()) != id) {
+            continue;
+        }
+        const StoreItem *item = itemById(id);
+        if (!item) {
+            return;
+        }
+        const StoreAvailability availability = storeAvailability(*item);
+        const bool playing = m_playingId == id;
+        const bool saving = m_savingIds.contains(id);
+        entry->setData(availability.canPlay && !playing, StoreCardDelegate::CanPlayRole);
+        entry->setData(availability.canSave && !saving, StoreCardDelegate::CanSaveRole);
+        entry->setData(playing ? tr("Preparing...") : tr("Play"), StoreCardDelegate::PlayLabelRole);
+        entry->setData(saving ? tr("Saving...") : tr("Save Sheet"),
+                       StoreCardDelegate::SaveLabelRole);
+        return;
+    }
+}
+
 void StoreView::prepare(const StoreItem &item,
                         std::function<void(Result<PreparedStoreSheet>)> done) {
     if (const auto cached = m_prepared.find(item.id); cached != m_prepared.end()) {
@@ -270,21 +296,39 @@ void StoreView::prepare(const StoreItem &item,
     }
     QPointer<StoreView> self(this);
     const StoreItem snapshot = item;
-    m_store.getPlayerSheet(item.id, item.sourceType.empty() ? "user" : item.sourceType,
-                           [self, snapshot, done](Result<StorePlayerPayload> payload) {
-                               if (!self) {
-                                   return;
-                               }
-                               if (!payload) {
-                                   done(payload.error());
-                                   return;
-                               }
-                               auto prepared = prepareStoreSheet(payload.value(), snapshot);
-                               if (prepared) {
-                                   self->m_prepared[snapshot.id] = prepared.value();
-                               }
-                               done(std::move(prepared));
-                           });
+    m_store.getPlayerSheet(
+        item.id, item.sourceType.empty() ? "user" : item.sourceType,
+        [self, snapshot, done](Result<StorePlayerPayload> payload) {
+            if (!self) {
+                return;
+            }
+            if (!payload) {
+                done(payload.error());
+                return;
+            }
+            // Normalizing notes and building the key
+            // map is the heavy part; keep it off the
+            // UI thread for both Save and Play.
+            QThreadPool::globalInstance()->start(
+                [self, snapshot, done, payload = std::move(payload)]() mutable {
+                    auto prepared = prepareStoreSheet(payload.value(), snapshot);
+                    if (!self) {
+                        return;
+                    }
+                    QMetaObject::invokeMethod(
+                        self,
+                        [self, snapshot, done, prepared = std::move(prepared)]() mutable {
+                            if (!self) {
+                                return;
+                            }
+                            if (prepared) {
+                                self->m_prepared[snapshot.id] = prepared.value();
+                            }
+                            done(std::move(prepared));
+                        },
+                        Qt::QueuedConnection);
+                });
+        });
 }
 
 void StoreView::play(const std::string &id) {
@@ -303,7 +347,7 @@ void StoreView::play(const std::string &id) {
         return;
     }
     m_playingId = id;
-    render();
+    updateRow(id);
     QPointer<StoreView> self(this);
     const StoreItem snapshot = *item;
     prepare(snapshot, [self, snapshot](Result<PreparedStoreSheet> prepared) {
@@ -315,7 +359,7 @@ void StoreView::play(const std::string &id) {
                 self->m_player.togglePlay();
             }
             const OrderedJson &sheet = prepared.value().normalizedSheet;
-            self->m_player.setRemoteTarget(sheet.value("name", std::string()),
+            self->m_player.setRemoteTarget(sheet.value("name", std::string()), snapshot.author,
                                            prepared.value().keyMap, prepared.value().playbackNotes);
             self->m_player.togglePlay();
             self->m_store.recordPlayerStart(
@@ -326,8 +370,10 @@ void StoreView::play(const std::string &id) {
                                             : prepared.error().userMessage;
             emit self->toastRequested(Toast{ToastType::Error, {}, message, kDefaultToastMs});
         }
-        self->m_playingId.clear();
-        self->render();
+        if (self->m_playingId == snapshot.id) {
+            self->m_playingId.clear();
+        }
+        self->updateRow(snapshot.id);
     });
 }
 
@@ -346,18 +392,20 @@ void StoreView::save(const std::string &id) {
                                   kDefaultToastMs});
         return;
     }
-    m_savingId = id;
-    render();
+    if (!m_savingIds.insert(id).second) {
+        return;  // already saving this sheet
+    }
+    updateRow(id);
     QPointer<StoreView> self(this);
     const StoreItem snapshot = *item;
     prepare(snapshot, [self, snapshot](Result<PreparedStoreSheet> prepared) {
         if (!self) {
             return;
         }
-        const auto finish = [self] {
+        const auto finish = [self, id = snapshot.id] {
             if (self) {
-                self->m_savingId.clear();
-                self->render();
+                self->m_savingIds.erase(id);
+                self->updateRow(id);
             }
         };
         if (!prepared) {
@@ -368,7 +416,8 @@ void StoreView::save(const std::string &id) {
             finish();
             return;
         }
-        const StoreSource source{"sky-sheet-store", snapshot.id, snapshot.sourceUrl};
+        const StoreSource source{"sky-sheet-store", snapshot.id, snapshot.sourceUrl,
+                                 snapshot.coverUrl};
         self->m_library.importStoreSheet(
             prepared.value().normalizedSheet, source, [self, snapshot, finish](Result<void> saved) {
                 if (!self) {

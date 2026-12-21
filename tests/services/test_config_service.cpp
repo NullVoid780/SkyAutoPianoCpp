@@ -310,3 +310,28 @@ TEST_CASE("pausing while the instrument is closed is on unless turned off")
     REQUIRE(garbage.ok());
     CHECK(garbage.value()["panel"]["pauseWhenInstrumentClosed"] == true);
 }
+
+TEST_CASE("the floating mini player remembers its switch and position")
+{
+    const Config defaults = ConfigService::fromJson(ConfigService::defaults());
+    CHECK(defaults.panel.miniPlayer);
+    CHECK_FALSE(defaults.panel.miniPlayerX);
+    CHECK_FALSE(defaults.panel.miniPlayerY);
+
+    const Config placed = ConfigService::fromJson(OrderedJson::parse(
+        R"({"panel": {"miniPlayer": false, "miniPlayerX": -320, "miniPlayerY": 640}})"));
+    CHECK_FALSE(placed.panel.miniPlayer);
+    REQUIRE(placed.panel.miniPlayerX);
+    REQUIRE(placed.panel.miniPlayerY);
+    CHECK(*placed.panel.miniPlayerX == -320);
+    CHECK(*placed.panel.miniPlayerY == 640);
+
+    const auto imported = ConfigService::normalizeImported(
+        ConfigService::defaults(),
+        OrderedJson::parse(
+            R"({"panel": {"miniPlayer": false, "miniPlayerX": 24.6, "miniPlayerY": "left"}})"));
+    REQUIRE(imported.ok());
+    CHECK(imported.value()["panel"]["miniPlayer"] == false);
+    CHECK(imported.value()["panel"]["miniPlayerX"] == 25);
+    CHECK(imported.value()["panel"]["miniPlayerY"].is_null());
+}

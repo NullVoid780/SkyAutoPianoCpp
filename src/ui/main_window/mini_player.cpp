@@ -1,5 +1,6 @@
 #include "ui/main_window/mini_player.hpp"
 
+#include <QCursor>
 #include <QEnterEvent>
 #include <QFontMetricsF>
 #include <QGuiApplication>
@@ -8,6 +9,8 @@
 #include <QPointer>
 #include <QScreen>
 #include <QShowEvent>
+#include <QTimer>
+#include <QWheelEvent>
 #include <QUrl>
 #include <QVariantAnimation>
 
@@ -22,6 +25,7 @@
 #include "services/store/store_mapping.hpp"
 #include "ui/animation/horizontal_expand.hpp"
 #include "ui/controllers/player_controller.hpp"
+#include "ui/core/easing.hpp"
 #include "ui/render/font_loader.hpp"
 #include "ui/render/icon_cache.hpp"
 #include "ui/render/paint_utils.hpp"
@@ -36,7 +40,9 @@ namespace {
 // interior padding went up while the pill shrank: text space gave way, the
 // margins and the 28 px hit targets didn't.
 constexpr int kCollapsedWidth = 178;
-constexpr int kExpandedWidth = 300;
+// 300 + one 28 px playlist button and its 8 px gap. The text keeps the
+// width it had; the pill grows honestly instead of crushing margins.
+constexpr int kExpandedWidth = 336;
 constexpr int kHeight = 46;
 // No drop shadow behind the pill, so the translucent window only needs
 // this hair of room to keep the border stroke from clipping.
@@ -65,6 +71,40 @@ constexpr qreal kBorderWidth = 2.5;
 // round caps stay inside the silhouette where the pill starts curving up.
 constexpr qreal kProgressEndInset = 2.0;
 constexpr int kScreenMargin = 16;
+constexpr int kQueueGlyph = 15;
+// The playlist panel matches the expanded pill's width, so the two read as
+// one attached piece when it opens upward.
+constexpr int kPanelGap = 8;
+constexpr int kPanelHeader = 40;
+constexpr int kPanelRowHeight = 42;
+constexpr int kPanelMaxRows = 8;
+constexpr int kPanelBottomPadding = 6;
+constexpr int kPanelRowInset = 6;
+constexpr int kPanelTextInset = 14;
+constexpr qreal kPanelRadius = 16.0;
+// The playing song keeps the same fill and text as every other row, with
+// no border around it. The menu's own indicator bar marks it, and its
+// text steps a few pixels to the right of the other rows:
+// NavTab paints a 3 px capsule, 18 px tall at rest, 4 px from the left
+// edge and centred vertically, and panel rows share the menu's 42 px
+// height, so the bar carries over at exactly the same size.
+// NavTab nudges content only on hover (6 px, fading out as the tab
+// activates), so there's no selection offset to match. Four pixels is
+// enough for the playing row to step forward without looking misaligned.
+constexpr qreal kPlayingTextShift = 4.0;
+constexpr qreal kPlayingBarWidth = 3.0;
+constexpr qreal kPlayingBarHeight = 18.0;
+constexpr qreal kPlayingBarInset = 4.0;
+// Rows reserve room for the indicator whether or not they carry it, the
+// way NavTab keeps its content at 14 px on every item. Only the playing
+// row's own text moves, by kPlayingTextShift.
+constexpr qreal kPanelRowContentInset = 14.0;
+// The panel fades in while rising the last few pixels out of the pill,
+// and reverses a touch faster. This is a button clicked repeatedly, so
+// the motion stays snappy rather than showy.
+constexpr int kPanelRise = 10;
+constexpr int kPanelOpenMs = 190;
+constexpr int kPanelCloseMs = 150;
 
 // The cover slot's one margin, derived from the body so the left inset,
 // the top and bottom insets and the gap to the text all stay equal at any
@@ -170,13 +210,371 @@ bool miniPlayerShouldShow(bool enabled, bool songSelected, MainWindowPresence ma
     return enabled && songSelected && mainWindow != MainWindowPresence::Open;
 }
 
+MiniPlayerAction miniPlayerControlAction(MiniPlayerControl control, bool localTarget) {
+    switch (control) {
+    case MiniPlayerControl::Previous:
+        // Direct Store playback has no local list to step through.
+        return localTarget ? MiniPlayerAction::Previous : MiniPlayerAction::None;
+    case MiniPlayerControl::Play:
+        return MiniPlayerAction::TogglePlay;
+    case MiniPlayerControl::Next:
+        return localTarget ? MiniPlayerAction::Next : MiniPlayerAction::None;
+    case MiniPlayerControl::Queue:
+        return MiniPlayerAction::ToggleQueue;
+    case MiniPlayerControl::Hide:
+        return MiniPlayerAction::Hide;
+    case MiniPlayerControl::None:
+        return MiniPlayerAction::None;
+    }
+    return MiniPlayerAction::None;
+}
+
+QRect miniPlayerQueuePanelRect(const QRect &pill, const QSize &panel, const QRect &available) {
+    // Upward is the requirement, not a preference: at the default
+    // bottom-left spot the panel simply sits above the pill with a small
+    // gap. Only a pill dragged somewhere with genuinely no room above
+    // flips the panel below it, and either way the result is clamped fully
+    // onto the available screen.
+    const int above = pill.top() - kPanelGap - panel.height();
+    const int below = pill.bottom() + 1 + kPanelGap;
+    int y = above;
+    if (above < available.top() && below + panel.height() - 1 <= available.bottom()) {
+        y = below;
+    }
+    return {clampCoordinate(pill.left(), available.left(),
+                            available.right() - panel.width() + 1),
+            clampCoordinate(y, available.top(), available.bottom() - panel.height() + 1),
+            panel.width(), panel.height()};
+}
+
+int miniPlayerQueuePanelHeight(int songCount) {
+    const int rows = std::clamp(songCount, 1, kPanelMaxRows);
+    return kPanelHeader + rows * kPanelRowHeight + kPanelBottomPadding;
+}
+
+MiniPlayerQueuePanel::MiniPlayerQueuePanel()
+    : QWidget(nullptr, Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint |
+                           Qt::WindowDoesNotAcceptFocus),
+      m_revealAnimation(new QVariantAnimation(this)) {
+    setAttribute(Qt::WA_TranslucentBackground);
+    setAttribute(Qt::WA_ShowWithoutActivating);
+    setFocusPolicy(Qt::NoFocus);
+    setMouseTracking(true);
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, [this] { update(); });
+    // Same QVariantAnimation + shared easing pattern HorizontalExpand uses
+    // for the pill's own expand, so the two motions feel like one system.
+    connect(m_revealAnimation, &QVariantAnimation::valueChanged, this,
+            [this](const QVariant &value) { applyReveal(value.toReal()); });
+    connect(m_revealAnimation, &QVariantAnimation::finished, this, [this] {
+        applyReveal(m_open ? 1.0 : 0.0);
+        if (!m_open) {
+            hide();
+        }
+    });
+}
+
+void MiniPlayerQueuePanel::applyReveal(qreal reveal) {
+    m_reveal = std::clamp(reveal, 0.0, 1.0);
+    if (m_restGeometry.isValid()) {
+        // Shifted toward the pill while hidden, exactly at rest when open.
+        const int shift = static_cast<int>(std::lround((1.0 - m_reveal) * m_riseOffset));
+        setGeometry(m_restGeometry.translated(0, shift));
+    }
+    update();
+}
+
+void MiniPlayerQueuePanel::animateReveal(qreal target, int durationMs) {
+    const qreal distance = std::abs(target - m_reveal);
+    m_revealAnimation->stop();
+    if (distance <= 0.001) {
+        applyReveal(target);
+        if (!m_open) {
+            hide();
+        }
+        return;
+    }
+    // Duration scales with the distance left, so reversing mid-animation
+    // picks up from the current frame instead of restarting.
+    m_revealAnimation->setEasingCurve(easingCurve(target > m_reveal ? Easing::EaseOut
+                                                                     : Easing::Ease));
+    m_revealAnimation->setDuration(
+        std::max(60, static_cast<int>(std::lround(durationMs * distance))));
+    m_revealAnimation->setStartValue(m_reveal);
+    m_revealAnimation->setEndValue(target);
+    m_revealAnimation->start();
+}
+
+void MiniPlayerQueuePanel::hideQueue(bool animated) {
+    m_open = false;
+    if (!isVisible()) {
+        m_revealAnimation->stop();
+        applyReveal(0.0);
+        return;
+    }
+    if (animated) {
+        animateReveal(0.0, kPanelCloseMs);
+        return;
+    }
+    // Forced closes (dragging the pill, the main window coming back) hide
+    // at once: a fading panel would float where the pill no longer is.
+    m_revealAnimation->stop();
+    hide();
+    applyReveal(0.0);
+}
+
+void MiniPlayerQueuePanel::showQueue(PlaybackQueue queue, const QRect &pill,
+                                     const QRect &available) {
+    m_queue = std::move(queue);
+    m_hovered = -1;
+    m_pressed = -1;
+    m_open = true;
+    const QSize panel(kExpandedWidth,
+                      miniPlayerQueuePanelHeight(static_cast<int>(m_queue.songs.size())));
+    m_restGeometry = miniPlayerQueuePanelRect(pill, panel, available);
+    // Rise out of the pill: from below when the panel sits above it, from
+    // above in the rare flipped case.
+    m_riseOffset = m_restGeometry.bottom() < pill.top() ? kPanelRise : -kPanelRise;
+    if (!isVisible()) {
+        m_reveal = 0.0;
+    }
+    applyReveal(m_reveal);
+    scrollToCurrent();
+    setAccessibleName(m_queue.title);
+    show();
+    animateReveal(1.0, kPanelOpenMs);
+}
+
+void MiniPlayerQueuePanel::refreshQueue(PlaybackQueue queue) {
+    m_queue = std::move(queue);
+    const int height = miniPlayerQueuePanelHeight(static_cast<int>(m_queue.songs.size()));
+    if (height != this->height()) {
+        // Keep the edge nearest the pill where it was is overkill here; the
+        // panel reopens anchored, and a mid-open size change only happens
+        // when the library itself changes under it.
+        m_restGeometry.setSize(QSize(kExpandedWidth, height));
+        applyReveal(m_reveal);
+    }
+    m_scroll = std::clamp(m_scroll, 0, maxScroll());
+    scrollToCurrent();
+    update();
+}
+
+QRect MiniPlayerQueuePanel::rowsRect() const {
+    return {0, kPanelHeader, width(), height() - kPanelHeader - kPanelBottomPadding};
+}
+
+QRect MiniPlayerQueuePanel::rowRect(int row) const {
+    return {kPanelRowInset, kPanelHeader + row * kPanelRowHeight - m_scroll,
+            width() - 2 * kPanelRowInset, kPanelRowHeight};
+}
+
+int MiniPlayerQueuePanel::maxScroll() const {
+    return std::max(0, static_cast<int>(m_queue.songs.size()) * kPanelRowHeight -
+                           rowsRect().height());
+}
+
+QRect MiniPlayerQueuePanel::thumbRect() const {
+    const int range = maxScroll();
+    if (range == 0) {
+        return {};
+    }
+    const QRect rows = rowsRect();
+    const int thumb = std::max(28, rows.height() * rows.height() /
+                                       (rows.height() + range));
+    const int y = rows.top() + (rows.height() - thumb) * m_scroll / range;
+    return {width() - 7, y, 4, thumb};
+}
+
+int MiniPlayerQueuePanel::rowAt(const QPoint &point) const {
+    if (!rowsRect().contains(point)) {
+        return -1;
+    }
+    const int row = (point.y() - kPanelHeader + m_scroll) / kPanelRowHeight;
+    return row >= 0 && row < static_cast<int>(m_queue.songs.size()) ? row : -1;
+}
+
+void MiniPlayerQueuePanel::scrollToCurrent() {
+    for (int i = 0; i < static_cast<int>(m_queue.songs.size()); ++i) {
+        if (m_queue.songs[static_cast<std::size_t>(i)].current) {
+            m_scroll = std::clamp(i * kPanelRowHeight - rowsRect().height() / 2 +
+                                      kPanelRowHeight / 2,
+                                  0, maxScroll());
+            return;
+        }
+    }
+    m_scroll = std::clamp(m_scroll, 0, maxScroll());
+}
+
+void MiniPlayerQueuePanel::showEvent(QShowEvent *event) {
+    QWidget::showEvent(event);
+    applyNonActivatingTopmost(this);
+}
+
+void MiniPlayerQueuePanel::enterEvent(QEnterEvent *event) {
+    QWidget::enterEvent(event);
+    emit pointerEntered();
+}
+
+void MiniPlayerQueuePanel::leaveEvent(QEvent *event) {
+    QWidget::leaveEvent(event);
+    m_hovered = -1;
+    update();
+    emit pointerLeft();
+}
+
+void MiniPlayerQueuePanel::mousePressEvent(QMouseEvent *event) {
+    if (event->button() != Qt::LeftButton) {
+        return;
+    }
+    const QPoint point = event->position().toPoint();
+    if (thumbRect().adjusted(-4, 0, 4, 0).contains(point)) {
+        m_draggingThumb = true;
+        m_thumbGrab = point.y() - thumbRect().top();
+    } else {
+        m_pressed = rowAt(point);
+    }
+    update();
+    event->accept();
+}
+
+void MiniPlayerQueuePanel::mouseMoveEvent(QMouseEvent *event) {
+    const QPoint point = event->position().toPoint();
+    if (m_draggingThumb) {
+        const QRect rows = rowsRect();
+        const int thumb = thumbRect().height();
+        const int travel = std::max(1, rows.height() - thumb);
+        m_scroll = std::clamp((point.y() - m_thumbGrab - rows.top()) * maxScroll() / travel, 0,
+                              maxScroll());
+        update();
+        return;
+    }
+    const int hovered = rowAt(point);
+    if (hovered != m_hovered) {
+        m_hovered = hovered;
+        update();
+    }
+    setCursor(hovered >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
+}
+
+void MiniPlayerQueuePanel::mouseReleaseEvent(QMouseEvent *event) {
+    if (event->button() != Qt::LeftButton) {
+        return;
+    }
+    const bool wasDragging = m_draggingThumb;
+    m_draggingThumb = false;
+    const int pressed = m_pressed;
+    m_pressed = -1;
+    update();
+    if (!wasDragging && pressed >= 0 && rowAt(event->position().toPoint()) == pressed) {
+        const int index = m_queue.songs[static_cast<std::size_t>(pressed)].index;
+        if (index >= 0) {
+            emit songChosen(index);
+        }
+    }
+    event->accept();
+}
+
+void MiniPlayerQueuePanel::wheelEvent(QWheelEvent *event) {
+    const int steps = event->angleDelta().y() / 120;
+    if (steps != 0 && maxScroll() > 0) {
+        m_scroll = std::clamp(m_scroll - steps * kPanelRowHeight, 0, maxScroll());
+        m_hovered = rowAt(event->position().toPoint());
+        update();
+        event->accept();
+    }
+}
+
+void MiniPlayerQueuePanel::paintEvent(QPaintEvent *) {
+    const Theme &theme = currentTheme();
+    QPainter painter(this);
+    preparePainter(painter);
+    // Painted opacity rather than window opacity: the window is already
+    // translucent, so this fades the whole panel as one piece.
+    painter.setOpacity(m_reveal);
+    const QRectF body = QRectF(rect()).adjusted(kInset, kInset, -kInset, -kInset);
+    // Same surface as the pill and, just as deliberately, no drop shadow.
+    painter.fillPath(roundedPath(body, kPanelRadius), withAlpha(theme.popoverFill, 0.98));
+    painter.setPen(QPen(theme.popoverBorder, 1.0));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawPath(roundedPath(body.adjusted(0.5, 0.5, -0.5, -0.5), kPanelRadius - 0.5));
+
+    const QFont headingFont = FontLoader::font(13, QFont::DemiBold);
+    const QFont titleFont = FontLoader::font(kTitleFontSize, QFont::Normal);
+    const QFont authorFont = FontLoader::font(kAuthorFontSize, QFont::Normal);
+    painter.setFont(headingFont);
+    painter.setPen(theme.fontColor);
+    const qreal headingWidth = width() - 2 * kPanelTextInset - 36;
+    painter.drawText(QRectF(kPanelTextInset, 0, headingWidth, kPanelHeader),
+                     Qt::AlignLeft | Qt::AlignVCenter,
+                     QFontMetricsF(headingFont).elidedText(m_queue.title, Qt::ElideRight,
+                                                            headingWidth));
+    painter.setFont(authorFont);
+    painter.setPen(withAlpha(theme.fontColor, 0.58));
+    painter.drawText(QRectF(width() - kPanelTextInset - 36, 0, 36, kPanelHeader),
+                     Qt::AlignRight | Qt::AlignVCenter,
+                     QString::number(m_queue.songs.size()));
+    painter.setPen(QPen(withAlpha(theme.fontColor, 0.10), 1.0));
+    painter.drawLine(QPointF(kPanelTextInset, kPanelHeader - 0.5),
+                     QPointF(width() - kPanelTextInset, kPanelHeader - 0.5));
+
+    painter.save();
+    painter.setClipRect(rowsRect());
+    for (int i = 0; i < static_cast<int>(m_queue.songs.size()); ++i) {
+        const QRect row = rowRect(i);
+        if (!row.intersects(rowsRect())) {
+            continue;
+        }
+        const PlaybackQueueSong &song = m_queue.songs[static_cast<std::size_t>(i)];
+        // Hover and press feedback treat every row alike. The playing
+        // song gets no fill change and no border at rest, only the
+        // menu-style indicator bar below and its small text shift.
+        if (i == m_pressed) {
+            painter.fillPath(roundedPath(QRectF(row), 10.0), withAlpha(theme.hoverColor, 0.20));
+        } else if (i == m_hovered) {
+            painter.fillPath(roundedPath(QRectF(row), 10.0), theme.menuHoverFill);
+        }
+        if (song.current) {
+            // The menu blends this bar toward white only because its
+            // active tab sits on an accent fill. The panel row has no
+            // fill, so the bar stays the theme accent itself.
+            const QRectF bar(row.left() + kPlayingBarInset,
+                             QRectF(row).center().y() - kPlayingBarHeight / 2.0,
+                             kPlayingBarWidth, kPlayingBarHeight);
+            paintPill(painter, bar, theme.hoverColor);
+        }
+        // Title and author move together. textWidth derives from left,
+        // so the shifted row still elides against the same right edge.
+        const qreal left =
+            row.left() + kPanelRowContentInset + (song.current ? kPlayingTextShift : 0.0);
+        const qreal textWidth = row.right() - 10 - left - (maxScroll() > 0 ? 6 : 0);
+        const QFont &font = titleFont;
+        painter.setFont(font);
+        painter.setPen(theme.fontColor);
+        painter.drawText(QRectF(left, row.top() + 3, textWidth, 20),
+                         Qt::AlignLeft | Qt::AlignVCenter,
+                         QFontMetricsF(font).elidedText(song.title, Qt::ElideRight, textWidth));
+        painter.setFont(authorFont);
+        painter.setPen(withAlpha(theme.fontColor, 0.68));
+        painter.drawText(QRectF(left, row.top() + 22, textWidth, 16),
+                         Qt::AlignLeft | Qt::AlignVCenter,
+                         QFontMetricsF(authorFont).elidedText(song.author, Qt::ElideRight,
+                                                               textWidth));
+    }
+    painter.restore();
+
+    if (const QRect thumb = thumbRect(); !thumb.isEmpty()) {
+        painter.fillPath(roundedPath(QRectF(thumb), 2.0), theme.scrollHandle);
+    }
+}
+
 MiniPlayerWindow::MiniPlayerWindow(PlayerController &player, ConfigService &config)
     : QWidget(nullptr, Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint |
                            Qt::WindowDoesNotAcceptFocus),
       m_player(player), m_config(config),
       m_expand(new HorizontalExpand(this, kCollapsedWidth, kExpandedWidth, 220, this)),
       m_http(new HttpClient({QString::fromLatin1(kStoreApiHost)}, this)),
-      m_progressAnimation(new QVariantAnimation(this)) {
+      m_progressAnimation(new QVariantAnimation(this)), m_panel(new MiniPlayerQueuePanel()),
+      m_hoverTimer(new QTimer(this)) {
     setAttribute(Qt::WA_TranslucentBackground);
     setAttribute(Qt::WA_ShowWithoutActivating);
     setFocusPolicy(Qt::NoFocus);
@@ -204,6 +602,9 @@ MiniPlayerWindow::MiniPlayerWindow(PlayerController &player, ConfigService &conf
     connect(&m_player, &PlayerController::targetChanged, this, [this] {
         refreshTarget();
         refreshVisibility();
+        if (m_panel->isOpen()) {
+            m_panel->refreshQueue(m_player.nowPlayingQueue());
+        }
     });
     connect(&m_player, &PlayerController::playingChanged, this, [this] {
         updateToolTip();
@@ -212,6 +613,39 @@ MiniPlayerWindow::MiniPlayerWindow(PlayerController &player, ConfigService &conf
     connect(&m_player, &PlayerController::positionChanged, this, [this] { refreshProgress(true); });
     connect(&m_config, &ConfigService::changed, this, &MiniPlayerWindow::refreshVisibility);
     connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, [this] { update(); });
+    m_hoverTimer->setSingleShot(true);
+    m_hoverTimer->setInterval(260);
+    connect(m_hoverTimer, &QTimer::timeout, this, [this] {
+        // Pill and panel are one hover region while the panel is up, with a
+        // grace period for crossing the gap between them. Leaving both for
+        // good closes the panel and collapses the pill; a non-activating
+        // window gets no focus loss to key dismissal on, and a global mouse
+        // hook just to catch outside clicks would fight the codebase.
+        const QPoint cursor = QCursor::pos();
+        if (geometry().contains(cursor) ||
+            (m_panel->isOpen() && m_panel->geometry().contains(cursor))) {
+            return;
+        }
+        closeQueuePanel();
+        if (!m_dragging) {
+            m_expand->setExpanded(false);
+        }
+        update();
+    });
+    connect(m_panel, &MiniPlayerQueuePanel::pointerEntered, this, [this] {
+        if (!m_panel->isOpen()) {
+            return;  // crossing a panel that's already fading out
+        }
+        m_hoverTimer->stop();
+        m_expand->setExpanded(true);
+    });
+    connect(m_panel, &MiniPlayerQueuePanel::pointerLeft, this,
+            &MiniPlayerWindow::scheduleHoverCheck);
+    connect(m_panel, &MiniPlayerQueuePanel::songChosen, this, [this](int index) {
+        closeQueuePanel();
+        m_player.playQueueSong(index);
+        scheduleHoverCheck();
+    });
     refreshTarget();
     refreshVisibility();
 }
@@ -225,12 +659,15 @@ QRectF MiniPlayerWindow::controlRect(Control control) const {
     int fromRight = 0;
     switch (control) {
     case Control::Previous:
-        fromRight = 3;
+        fromRight = 4;
         break;
     case Control::Play:
-        fromRight = 2;
+        fromRight = 3;
         break;
     case Control::Next:
+        fromRight = 2;
+        break;
+    case Control::Queue:
         fromRight = 1;
         break;
     case Control::Hide:
@@ -249,7 +686,7 @@ MiniPlayerWindow::Control MiniPlayerWindow::controlAt(const QPointF &point) cons
     if (m_expand->progress() < 0.65) {
         return Control::None;
     }
-    for (const Control control : {Control::Previous, Control::Play, Control::Next, Control::Hide}) {
+    for (const Control control : {Control::Previous, Control::Play, Control::Next, Control::Queue, Control::Hide}) {
         if (controlRect(control).contains(point)) {
             return control;
         }
@@ -307,8 +744,47 @@ void MiniPlayerWindow::refreshVisibility() {
             show();
         }
     } else {
+        closeQueuePanel(false);
         hide();
     }
+}
+
+QRect MiniPlayerWindow::availableForPill() const {
+    const QList<QRect> screens = availableScreens();
+    for (const QRect &screen : screens) {
+        if (screen.contains(geometry().center())) {
+            return screen;
+        }
+    }
+    return screens.isEmpty() ? geometry() : screens.first();
+}
+
+void MiniPlayerWindow::toggleQueuePanel() {
+    if (m_panel->isOpen()) {
+        closeQueuePanel();
+        return;
+    }
+    PlaybackQueue queue = m_player.nowPlayingQueue();
+    if (queue.songs.empty()) {
+        return;
+    }
+    m_hoverTimer->stop();
+    m_expand->setExpanded(true);
+    m_panel->showQueue(std::move(queue), geometry(), availableForPill());
+    updateToolTip();
+    update();
+}
+
+void MiniPlayerWindow::closeQueuePanel(bool animated) {
+    if (m_panel->isOpen() || m_panel->isVisible()) {
+        m_panel->hideQueue(animated);
+        updateToolTip();
+        update();
+    }
+}
+
+void MiniPlayerWindow::scheduleHoverCheck() {
+    m_hoverTimer->start();
 }
 
 void MiniPlayerWindow::refreshTarget() {
@@ -391,6 +867,9 @@ void MiniPlayerWindow::updateToolTip() {
     case Control::Next:
         setToolTip(tr("Next song"));
         break;
+    case Control::Queue:
+        setToolTip(m_panel->isOpen() ? tr("Hide playlist") : tr("Show playlist"));
+        break;
     case Control::Hide:
         setToolTip(tr("Hide mini player"));
         break;
@@ -409,6 +888,7 @@ void MiniPlayerWindow::showEvent(QShowEvent *event) {
 
 void MiniPlayerWindow::enterEvent(QEnterEvent *event) {
     QWidget::enterEvent(event);
+    m_hoverTimer->stop();
     move(miniPlayerClampedPosition(pos(), QSize(kExpandedWidth, kHeight), availableScreens()));
     m_expand->setExpanded(true);
 }
@@ -417,7 +897,10 @@ void MiniPlayerWindow::leaveEvent(QEvent *event) {
     QWidget::leaveEvent(event);
     m_hovered = Control::None;
     updateToolTip();
-    if (!m_dragging) {
+    if (m_panel->isOpen()) {
+        // The mouse may just be crossing the gap into the panel.
+        scheduleHoverCheck();
+    } else if (!m_dragging) {
         m_expand->setExpanded(false);
     }
     update();
@@ -440,6 +923,7 @@ void MiniPlayerWindow::mouseMoveEvent(QMouseEvent *event) {
     const QPoint global = event->globalPosition().toPoint();
     if (m_maybeDrag && (global - m_pressGlobal).manhattanLength() >= 4) {
         m_dragging = true;
+        closeQueuePanel(false);
     }
     if (m_dragging) {
         move(miniPlayerClampedPosition(global - m_dragOffset, size(), availableScreens()));
@@ -471,25 +955,26 @@ void MiniPlayerWindow::mouseReleaseEvent(QMouseEvent *event) {
         }
     } else if (m_pressed != Control::None && released == m_pressed) {
         const bool local = m_player.target().kind == PlaybackTarget::Kind::Local;
-        switch (m_pressed) {
-        case Control::Previous:
-            if (local)
-                m_player.previous();
+        switch (miniPlayerControlAction(m_pressed, local)) {
+        case MiniPlayerAction::Previous:
+            m_player.previous();
             break;
-        case Control::Play:
+        case MiniPlayerAction::TogglePlay:
             m_player.togglePlay();
             break;
-        case Control::Next:
-            if (local)
-                m_player.next();
+        case MiniPlayerAction::Next:
+            m_player.next();
             break;
-        case Control::Hide: {
+        case MiniPlayerAction::ToggleQueue:
+            toggleQueuePanel();
+            break;
+        case MiniPlayerAction::Hide: {
             OrderedJson partial = OrderedJson::object();
             partial["miniPlayer"] = false;
             m_config.updatePanel(partial);
             break;
         }
-        case Control::None:
+        case MiniPlayerAction::None:
             break;
         }
     }
@@ -575,6 +1060,7 @@ void MiniPlayerWindow::paintEvent(QPaintEvent *) {
              m_player.isPlaying() ? QStringLiteral("pause-fill") : QStringLiteral("play-fill"),
              true, kPlayGlyph},
             {Control::Next, QStringLiteral("skip-end-fill"), local, kSkipGlyph},
+            {Control::Queue, QStringLiteral("music-note-list"), true, kQueueGlyph},
             {Control::Hide, QStringLiteral("x-lg"), true, kHideGlyph},
         };
         for (const auto &item : controls) {
@@ -582,7 +1068,8 @@ void MiniPlayerWindow::paintEvent(QPaintEvent *) {
             const bool play = item.control == Control::Play;
             const bool hovered = item.control == m_hovered;
             const bool pressed = item.control == m_pressed;
-            if (play || hovered || pressed) {
+            const bool active = item.control == Control::Queue && m_panel->isOpen();
+            if (play || hovered || pressed || active) {
                 QColor fill = play ? theme.hoverColor : withAlpha(theme.hoverColor, 0.14);
                 if (hovered && play) {
                     fill = blend(fill, theme.fontColor, 0.10);

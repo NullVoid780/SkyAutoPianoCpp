@@ -851,5 +851,8 @@
   "Shuffle is on: plays a random song from the current list after finishing. Click to turn off.": "シャッフルがオン：終了後に現在のリストからランダムな曲を再生します。クリックでオフにします。",
   "Floating Mini Player": "フローティングミニプレーヤー",
   "Keep a small player above other windows while a song is picked. It never takes keyboard focus from Sky.": "曲を選んでいる間、小さなプレーヤーを他のウィンドウの上に表示します。Sky からキーボードフォーカスを奪うことはありません。",
-  "Hide mini player": "ミニプレーヤーを隠す"
+  "Hide mini player": "ミニプレーヤーを隠す",
+  "Now playing": "再生中",
+  "Show playlist": "プレイリストを表示",
+  "Hide playlist": "プレイリストを隠す"
 }

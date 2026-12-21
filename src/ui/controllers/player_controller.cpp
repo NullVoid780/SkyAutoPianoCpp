@@ -7,6 +7,7 @@
 #include <cmath>
 #include <set>
 
+#include "core/string_utils.hpp"
 #include "core/translator.hpp"
 #include "services/library/library_service.hpp"
 #include "services/library/recent_service.hpp"
@@ -41,6 +42,78 @@ PlayerController::PlayerController(LibraryService &library, IPlaybackPort &playb
 
 void PlayerController::setVisibleIndicesProvider(VisibleIndices provider) {
     m_visible = std::move(provider);
+}
+
+void PlayerController::setVisibleListTitleProvider(VisibleListTitle provider) {
+    m_visibleTitle = std::move(provider);
+}
+
+PlaybackQueue PlayerController::nowPlayingQueue() const {
+    PlaybackQueue queue;
+    if (m_target.kind == PlaybackTarget::Kind::None) {
+        return queue;
+    }
+    const auto display = [](const std::string &value, const char *fallback) {
+        return value.empty() || value == fallback ? tr(fallback) : toQString(value);
+    };
+    if (m_target.kind == PlaybackTarget::Kind::Remote) {
+        queue.title = tr("Now playing");
+        queue.songs.push_back({-1, display(m_target.name, "Untitled"),
+                               display(m_target.author, "Unknown"), true});
+        return queue;
+    }
+
+    // The queue keeps the visible list's own order, which is the order
+    // neighbour() steps through: playlist order inside a playlist, library
+    // order everywhere else. A current song a search filter has hidden
+    // joins at the front, because it's still the anchor being played.
+    std::vector<int> indices;
+    std::set<int> seen;
+    if (m_visible) {
+        for (const int index : m_visible()) {
+            if (m_library.entry(index) && seen.insert(index).second) {
+                indices.push_back(index);
+            }
+        }
+    }
+    const bool hadList = !indices.empty();
+    if (m_library.entry(m_target.index) && !seen.contains(m_target.index)) {
+        indices.insert(indices.begin(), m_target.index);
+    }
+    queue.title = hadList && m_visibleTitle ? m_visibleTitle() : QString();
+    if (queue.title.isEmpty()) {
+        queue.title = tr("Now playing");
+    }
+    for (const int index : indices) {
+        const SheetEntry *entry = m_library.entry(index);
+        queue.songs.push_back({index, display(entry->name(), "Untitled"),
+                               display(entry->author(), "Unknown"),
+                               index == m_target.index});
+    }
+    return queue;
+}
+
+void PlayerController::restartSelection() {
+    if (!m_playing) {
+        return;
+    }
+    togglePlay();
+    setPosition(0);
+    m_loopTimer->start(static_cast<int>(loopDelaySeconds() * 1000));
+}
+
+void PlayerController::playQueueSong(int index) {
+    if (!m_library.entry(index)) {
+        return;
+    }
+    const bool wasPlaying = m_playing;
+    selectLocal(index, true, [this, wasPlaying] {
+        if (wasPlaying) {
+            restartSelection();
+        } else if (!m_playing) {
+            togglePlay();
+        }
+    });
 }
 
 double PlayerController::loopDelaySeconds() const {
@@ -181,24 +254,28 @@ void PlayerController::onProgress(int second) {
 }
 
 int PlayerController::neighbour(int direction) const {
-    const int size = m_library.size();
-    if (size == 0 || !m_visible) {
+    if (!m_visible) {
         return -1;
     }
-    const std::vector<int> visibleList = m_visible();
-    const std::set<int> visible(visibleList.begin(), visibleList.end());
-    int index = m_target.index + direction;
-    for (int searched = 0; searched < size; ++searched, index += direction) {
-        if (index < 0) {
-            index = size - 1;
-        } else if (index >= size) {
-            index = 0;
-        }
-        if (visible.contains(index)) {
-            return index;
+    std::vector<int> visible;
+    std::set<int> seen;
+    for (const int index : m_visible()) {
+        if (m_library.entry(index) && seen.insert(index).second) {
+            visible.push_back(index);
         }
     }
-    return -1;
+    if (visible.empty()) {
+        return -1;
+    }
+    const auto it = std::find(visible.begin(), visible.end(), m_target.index);
+    if (it == visible.end()) {
+        // A search filter hid the current song; enter the list at the end
+        // the user is stepping toward.
+        return direction > 0 ? visible.front() : visible.back();
+    }
+    const int at = static_cast<int>(it - visible.begin());
+    const int size = static_cast<int>(visible.size());
+    return visible[static_cast<std::size_t>((at + direction + size) % size)];
 }
 
 void PlayerController::previous() {
@@ -228,14 +305,7 @@ void PlayerController::next() {
     if (index < 0) {
         return;
     }
-    selectLocal(index, true, [this] {
-        if (!m_playing) {
-            return;
-        }
-        togglePlay();
-        setPosition(0);
-        m_loopTimer->start(static_cast<int>(loopDelaySeconds() * 1000));
-    });
+    selectLocal(index, true, [this] { restartSelection(); });
 }
 
 int PlayerController::randomNeighbour() const {
@@ -264,14 +334,7 @@ void PlayerController::advanceRandom() {
     if (index < 0) {
         return;
     }
-    selectLocal(index, true, [this] {
-        if (!m_playing) {
-            return;
-        }
-        togglePlay();
-        setPosition(0);
-        m_loopTimer->start(static_cast<int>(loopDelaySeconds() * 1000));
-    });
+    selectLocal(index, true, [this] { restartSelection(); });
 }
 
 void PlayerController::seek(int seconds) {

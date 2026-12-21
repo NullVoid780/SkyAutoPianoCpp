@@ -8,9 +8,13 @@
 #include <QRect>
 #include <QWidget>
 
+#include "ui/controllers/player_controller.hpp"
+
 class QEnterEvent;
 class QMouseEvent;
 class QShowEvent;
+class QTimer;
+class QWheelEvent;
 class QVariantAnimation;
 
 namespace sky {
@@ -18,7 +22,6 @@ namespace sky {
 class ConfigService;
 class HorizontalExpand;
 class HttpClient;
-class PlayerController;
 
 QPoint miniPlayerDefaultPosition(const QRect &available, const QSize &size);
 QPoint miniPlayerClampedPosition(QPoint wanted, const QSize &size,
@@ -42,6 +45,76 @@ qreal miniPlayerTextLeft(const QRectF &pill);
 enum class MainWindowPresence { Open, Minimized, Hidden };
 bool miniPlayerShouldShow(bool enabled, bool songSelected, MainWindowPresence mainWindow);
 
+// The playlist panel opens upward from the pill with a small gap, aligned
+// to its left edge. It only flips below the pill when the available screen
+// genuinely has no room above, and it always stays fully on that screen.
+QRect miniPlayerQueuePanelRect(const QRect &pill, const QSize &panel, const QRect &available);
+int miniPlayerQueuePanelHeight(int songCount);
+
+// The now-playing list, in its own non-activating topmost window so picking
+// a song never takes the keyboard away from Sky. No drop shadow, exactly
+// like the pill it belongs to.
+class MiniPlayerQueuePanel final : public QWidget {
+    Q_OBJECT
+
+public:
+    explicit MiniPlayerQueuePanel();
+
+    void showQueue(PlaybackQueue queue, const QRect &pill, const QRect &available);
+    void refreshQueue(PlaybackQueue queue);
+    // The state the panel is heading to, which differs from isVisible()
+    // while a close animation is still fading it out. Hover, toggle and
+    // the playlist button's lit state all key on this, so a click or a
+    // cursor crossing mid-animation can't leave it half-open.
+    bool isOpen() const { return m_open; }
+    void hideQueue(bool animated);
+
+signals:
+    void songChosen(int libraryIndex);
+    void pointerEntered();
+    void pointerLeft();
+
+protected:
+    void paintEvent(QPaintEvent *event) override;
+    void enterEvent(QEnterEvent *event) override;
+    void leaveEvent(QEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
+    void wheelEvent(QWheelEvent *event) override;
+    void showEvent(QShowEvent *event) override;
+
+private:
+    QRect rowsRect() const;
+    QRect rowRect(int row) const;
+    QRect thumbRect() const;
+    int maxScroll() const;
+    int rowAt(const QPoint &point) const;
+    void scrollToCurrent();
+    void applyReveal(qreal reveal);
+    void animateReveal(qreal target, int durationMs);
+
+    PlaybackQueue m_queue;
+    QVariantAnimation *m_revealAnimation;
+    QRect m_restGeometry;
+    qreal m_reveal = 0.0;
+    int m_riseOffset = 0;
+    bool m_open = false;
+    int m_scroll = 0;
+    int m_hovered = -1;
+    int m_pressed = -1;
+    bool m_draggingThumb = false;
+    int m_thumbGrab = 0;
+};
+
+// The pill's painted controls and what a completed click on each one does.
+// The mapping is a free function so a test can lock it: the playlist
+// button once shipped with its click case setting only the tooltip, which
+// no geometry test could ever catch.
+enum class MiniPlayerControl { None, Previous, Play, Next, Queue, Hide };
+enum class MiniPlayerAction { None, Previous, TogglePlay, Next, ToggleQueue, Hide };
+MiniPlayerAction miniPlayerControlAction(MiniPlayerControl control, bool localTarget);
+
 class MiniPlayerWindow final : public QWidget {
     Q_OBJECT
 
@@ -60,7 +133,7 @@ protected:
     void showEvent(QShowEvent *event) override;
 
 private:
-    enum class Control { None, Previous, Play, Next, Hide };
+    using Control = MiniPlayerControl;
 
     QRectF pillRect() const;
     QRectF controlRect(Control control) const;
@@ -73,12 +146,18 @@ private:
     void fetchCover(const QString &url);
     void persistPosition();
     void updateToolTip();
+    QRect availableForPill() const;
+    void toggleQueuePanel();
+    void closeQueuePanel(bool animated = true);
+    void scheduleHoverCheck();
 
     PlayerController &m_player;
     ConfigService &m_config;
     HorizontalExpand *m_expand;
     HttpClient *m_http;
     QVariantAnimation *m_progressAnimation;
+    MiniPlayerQueuePanel *m_panel;
+    QTimer *m_hoverTimer;
     QHash<QString, QPixmap> m_coverCache;
     QPixmap m_cover;
     QString m_coverUrl;

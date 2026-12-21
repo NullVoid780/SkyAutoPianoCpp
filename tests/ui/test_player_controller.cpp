@@ -204,3 +204,48 @@ TEST_CASE("PlayerController supersedes stale async selection and reacts to libra
     REQUIRE(f.library.deleteSheet(0).ok());
     CHECK(f.controller.target().kind == PlaybackTarget::Kind::None);
 }
+
+TEST_CASE("the now-playing queue matches what next and previous step through") {
+    PlayerFixture f;
+    bool loaded = false;
+    f.controller.selectLocal(1, false, [&] { loaded = true; });
+    REQUIRE(waitUntil([&] { return loaded; }));
+
+    // The view puts B before A, as a reordered playlist would, and the
+    // queue keeps that order because neighbour() steps through it.
+    f.controller.setVisibleIndicesProvider([] { return std::vector<int>{1, 0, 1, 99}; });
+    f.controller.setVisibleListTitleProvider([] { return QStringLiteral("My Playlist"); });
+    PlaybackQueue queue = f.controller.nowPlayingQueue();
+    CHECK(queue.title == QStringLiteral("My Playlist"));
+    REQUIRE(queue.songs.size() == 2);
+    CHECK(queue.songs[0].title == QStringLiteral("Song B"));
+    CHECK(queue.songs[0].current);
+    CHECK(queue.songs[1].title == QStringLiteral("Song A"));
+    CHECK_FALSE(queue.songs[1].current);
+
+    // A search filter hiding the current song keeps it as the anchor row.
+    f.controller.setVisibleIndicesProvider([] { return std::vector<int>{0}; });
+    queue = f.controller.nowPlayingQueue();
+    REQUIRE(queue.songs.size() == 2);
+    CHECK(queue.songs[0].current);
+
+    // No local list showing: the current song stands alone, honestly titled.
+    f.controller.setVisibleIndicesProvider([] { return std::vector<int>{}; });
+    queue = f.controller.nowPlayingQueue();
+    REQUIRE(queue.songs.size() == 1);
+    CHECK(queue.songs[0].current);
+
+    // Direct Store playback has no queue to invent.
+    f.controller.setRemoteTarget("Store Song", "Someone", "", {}, {});
+    queue = f.controller.nowPlayingQueue();
+    REQUIRE(queue.songs.size() == 1);
+    CHECK(queue.songs[0].index == -1);
+    CHECK(queue.songs[0].title == QStringLiteral("Store Song"));
+    CHECK(queue.songs[0].current);
+
+    // Picking a queue song while paused selects and starts it.
+    f.controller.setVisibleIndicesProvider([] { return std::vector<int>{0, 1}; });
+    f.controller.playQueueSong(0);
+    REQUIRE(waitUntil([&] { return f.controller.target().name == "Song A" && f.controller.isPlaying(); }));
+    f.controller.togglePlay();
+}

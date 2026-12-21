@@ -107,3 +107,54 @@ TEST_CASE("the mini player only stands in while the main window is away") {
         CHECK(!miniPlayerShouldShow(false, false, presence));
     }
 }
+
+TEST_CASE("the playlist panel opens above the pill and only flips when it must") {
+    const QRect available(0, 0, 1920, 1040);
+    const QSize panel(336, 382);
+    // Default bottom-left pill: panel sits directly above it, left edges
+    // aligned, one 8 px gap between them.
+    const QRect pill(16, 978, 336, 46);
+    const QRect above = miniPlayerQueuePanelRect(pill, panel, available);
+    CHECK(above == QRect(16, 978 - 8 - 382, 336, 382));
+    CHECK(pill.top() - (above.bottom() + 1) == 8);
+
+    // A pill dragged to the top has genuinely no room above, so the panel
+    // flips below it instead of leaving the screen.
+    const QRect topPill(16, 0, 336, 46);
+    CHECK(miniPlayerQueuePanelRect(topPill, panel, available).top() == 46 + 8);
+
+    // Dragged to the right edge, the panel clamps fully on screen while
+    // still opening upward.
+    const QRect right = miniPlayerQueuePanelRect(QRect(1700, 978, 336, 46), panel, available);
+    CHECK(right.right() == available.right());
+    CHECK(right.bottom() < 978);
+
+    // Height grows with the list and caps at eight rows.
+    CHECK(miniPlayerQueuePanelHeight(1) == 40 + 42 + 6);
+    CHECK(miniPlayerQueuePanelHeight(8) == 382);
+    CHECK(miniPlayerQueuePanelHeight(200) == miniPlayerQueuePanelHeight(8));
+}
+
+TEST_CASE("every mini player control click maps to its real action") {
+    // The playlist button shipped once with a click case that only set the
+    // tooltip, so the panel never opened. Lock the whole mapping, not just
+    // that one button.
+    CHECK(miniPlayerControlAction(MiniPlayerControl::Queue, true) ==
+          MiniPlayerAction::ToggleQueue);
+    CHECK(miniPlayerControlAction(MiniPlayerControl::Queue, false) ==
+          MiniPlayerAction::ToggleQueue);
+    CHECK(miniPlayerControlAction(MiniPlayerControl::Play, true) ==
+          MiniPlayerAction::TogglePlay);
+    CHECK(miniPlayerControlAction(MiniPlayerControl::Play, false) ==
+          MiniPlayerAction::TogglePlay);
+    CHECK(miniPlayerControlAction(MiniPlayerControl::Hide, true) == MiniPlayerAction::Hide);
+    CHECK(miniPlayerControlAction(MiniPlayerControl::None, true) == MiniPlayerAction::None);
+
+    // Previous and next need a local list; direct Store playback has none.
+    CHECK(miniPlayerControlAction(MiniPlayerControl::Previous, true) ==
+          MiniPlayerAction::Previous);
+    CHECK(miniPlayerControlAction(MiniPlayerControl::Next, true) == MiniPlayerAction::Next);
+    CHECK(miniPlayerControlAction(MiniPlayerControl::Previous, false) ==
+          MiniPlayerAction::None);
+    CHECK(miniPlayerControlAction(MiniPlayerControl::Next, false) == MiniPlayerAction::None);
+}

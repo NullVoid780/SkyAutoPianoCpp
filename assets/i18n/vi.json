@@ -851,5 +851,8 @@
   "Shuffle is on: plays a random song from the current list after finishing. Click to turn off.": "Đang bật Ngẫu nhiên: phát một bài ngẫu nhiên trong danh sách hiện tại sau khi hết bài. Nhấn để tắt.",
   "Floating Mini Player": "Trình phát nổi thu nhỏ",
   "Keep a small player above other windows while a song is picked. It never takes keyboard focus from Sky.": "Giữ một trình phát nhỏ phía trên các cửa sổ khác khi đã chọn bài hát. Nó không bao giờ lấy mất tiêu điểm bàn phím từ Sky.",
-  "Hide mini player": "Ẩn trình phát thu nhỏ"
+  "Hide mini player": "Ẩn trình phát thu nhỏ",
+  "Now playing": "Đang phát",
+  "Show playlist": "Hiện danh sách phát",
+  "Hide playlist": "Ẩn danh sách phát"
 }

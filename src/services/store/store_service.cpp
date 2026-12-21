@@ -2,6 +2,10 @@
 
 #include <algorithm>
 
+#include <QMetaObject>
+#include <QPointer>
+#include <QThreadPool>
+
 #include "core/translator.hpp"
 #include "core/json.hpp"
 #include "core/logger.hpp"
@@ -97,17 +101,38 @@ void StoreService::listSheets(const StoreQuery &query, PageCallback done)
     HttpRequest request = baseRequest(QStringLiteral("/api/v1/catalog/sheets"));
     request.url = buildUrl(QString::fromLatin1(kStoreApiBase), QStringLiteral("/api/v1/catalog/sheets"), params);
     request.maxBytes = kStoreListMaxBytes;
-    m_http->send(request, [this, cacheKey, limit, offset, done = std::move(done)](Result<HttpResponse> response) {
-        auto json = parseStoreResponse(response, trNoop("Unable to connect to Sky Sheet Store."));
-        if (!json) {
-            done(json.error());
-            return;
-        }
-        auto page = mapStorePage(json.value(), limit, offset);
-        if (page) {
-            m_listCache[cacheKey] = CacheEntry<StorePage>{steadyMillis(), page.value()};
-        }
-        done(std::move(page));
+    QPointer<StoreService> self(this);
+    m_http->send(request, [self, cacheKey, limit, offset,
+                           done = std::move(done)](Result<HttpResponse> response) mutable {
+        // JSON parsing and mapping can take a visible moment in Debug
+        // builds, so they never run on the UI thread.
+        QThreadPool::globalInstance()->start(
+            [self, cacheKey, limit, offset, done = std::move(done),
+             response = std::move(response)]() mutable {
+                const std::int64_t started = steadyMillis();
+                auto json =
+                    parseStoreResponse(response, trNoop("Unable to connect to Sky Sheet Store."));
+                Result<StorePage> page = json ? mapStorePage(json.value(), limit, offset)
+                                              : Result<StorePage>(json.error());
+                Logger::debug("store", "list parse+map " +
+                                           std::to_string(steadyMillis() - started) + "ms");
+                if (!self) {
+                    return;
+                }
+                QMetaObject::invokeMethod(
+                    self,
+                    [self, cacheKey, done = std::move(done), page = std::move(page)]() mutable {
+                        if (!self) {
+                            return;
+                        }
+                        if (page) {
+                            self->m_listCache[cacheKey] =
+                                CacheEntry<StorePage>{steadyMillis(), page.value()};
+                        }
+                        done(std::move(page));
+                    },
+                    Qt::QueuedConnection);
+            });
     });
 }
 
@@ -129,21 +154,47 @@ void StoreService::getPlayerSheet(const std::string &rawId, const std::string &s
                                            : QStringLiteral("/api/v1/sheets/%1/player").arg(toQString(id));
     HttpRequest request = baseRequest(path);
     request.maxBytes = kStorePlayerMaxBytes;
-    m_http->send(request, [this, cacheKey, done = std::move(done)](Result<HttpResponse> response) {
-        auto json = parseStoreResponse(response, trNoop("Unable to load this sheet. Please try again."));
-        if (!json) {
-            done(json.error());
-            return;
-        }
-        if (!json.value().is_object() && !json.value().is_array()) {
-            done(Error{"STORE_INVALID_RESPONSE", trUtf8("Sky Sheet Store returned an invalid player payload."), {}});
-            return;
-        }
-        auto payload = mapStorePlayerPayload(json.value());
-        if (payload) {
-            m_playerCache[cacheKey] = CacheEntry<StorePlayerPayload>{steadyMillis(), payload.value()};
-        }
-        done(std::move(payload));
+    QPointer<StoreService> self(this);
+    m_http->send(request, [self, cacheKey,
+                           done = std::move(done)](Result<HttpResponse> response) mutable {
+        // A player payload carries every note; parsing it on the UI
+        // thread froze the app when a sheet was saved or played.
+        QThreadPool::globalInstance()->start([self, cacheKey, done = std::move(done),
+                                              response = std::move(response)]() mutable {
+            const std::int64_t started = steadyMillis();
+            auto json =
+                parseStoreResponse(response, trNoop("Unable to load this sheet. Please try again."));
+            Result<StorePlayerPayload> payload = [&]() -> Result<StorePlayerPayload> {
+                if (!json) {
+                    return json.error();
+                }
+                if (!json.value().is_object() && !json.value().is_array()) {
+                    return Error{"STORE_INVALID_RESPONSE",
+                                 trUtf8("Sky Sheet Store returned an invalid player payload."),
+                                 {}};
+                }
+                return mapStorePlayerPayload(json.value());
+            }();
+            Logger::debug("store",
+                          "player parse+map " + std::to_string(steadyMillis() - started) + "ms");
+            if (!self) {
+                return;
+            }
+            QMetaObject::invokeMethod(
+                self,
+                [self, cacheKey, done = std::move(done),
+                 payload = std::move(payload)]() mutable {
+                    if (!self) {
+                        return;
+                    }
+                    if (payload) {
+                        self->m_playerCache[cacheKey] =
+                            CacheEntry<StorePlayerPayload>{steadyMillis(), payload.value()};
+                    }
+                    done(std::move(payload));
+                },
+                Qt::QueuedConnection);
+        });
     });
 }
 

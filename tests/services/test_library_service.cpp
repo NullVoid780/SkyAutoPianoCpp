@@ -218,6 +218,49 @@ TEST_CASE("store imports reject duplicates and encrypted sheets") {
     CHECK(result.error().userMessage == "Sheet has been encrypted!");
 }
 
+TEST_CASE("rapid store saves queue in order and a concurrent duplicate is rejected") {
+    Fixture f;
+    const auto sheetFor = [](const char *name) {
+        OrderedJson sheet = OrderedJson::parse(
+            R"({"name":"Store","author":"A","transcribedBy":"T","isComposed":true,"bpm":100,"bitsPerPage":15,"pitchLevel":0,"isEncrypted":false,"songNotes":[{"time":0,"key":"1Key3"}],"hasHoldNotes":false})");
+        sheet["name"] = name;
+        return sheet;
+    };
+    int finished = 0;
+    int succeeded = 0;
+    int duplicates = 0;
+    const auto done = [&](Result<void> r) {
+        ++finished;
+        if (r) {
+            ++succeeded;
+        } else if (r.error().userMessage == "This sheet is already in your library.") {
+            ++duplicates;
+        }
+    };
+    // Three different sheets plus a second copy of the first, all in
+    // flight at once. The serialized commit queue must land each sheet
+    // exactly once instead of racing snapshots of listSheet.json.
+    f.library.importStoreSheet(sheetFor("One"), StoreSource{"sky-sheet-store", "id-1", ""}, done);
+    f.library.importStoreSheet(sheetFor("Two"), StoreSource{"sky-sheet-store", "id-2", ""}, done);
+    f.library.importStoreSheet(sheetFor("One"), StoreSource{"sky-sheet-store", "id-1", ""}, done);
+    f.library.importStoreSheet(sheetFor("Three"), StoreSource{"sky-sheet-store", "id-3", ""}, done);
+    REQUIRE(waitUntil([&] { return finished == 4; }));
+    CHECK(succeeded == 3);
+    CHECK(duplicates == 1);
+    REQUIRE(f.library.size() == 3);
+    // The file on disk agrees with memory, and no payload was orphaned.
+    const OrderedJson list =
+        OrderedJson::parse(readTextFile(f.dir.path() / "listSheet.json").value());
+    CHECK(list.size() == 3);
+    int jsonFiles = 0;
+    for (const auto &entry : std::filesystem::directory_iterator(f.dir.path())) {
+        if (entry.is_regular_file() && entry.path().extension() == ".json") {
+            ++jsonFiles;
+        }
+    }
+    CHECK(jsonFiles == 4);  // listSheet.json plus three payloads
+}
+
 TEST_CASE("editor saves update the row and the payload") {
     Fixture f;
     const auto a = f.dir.path() / "in" / "a.txt";

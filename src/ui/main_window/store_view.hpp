@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -47,6 +48,7 @@ protected:
 private:
     void fetch(int page, bool refresh);
     void render();
+    void updateRow(const std::string &id);
     void play(const std::string &id);
     void save(const std::string &id);
     void prepare(const StoreItem &item, std::function<void(Result<PreparedStoreSheet>)> done);
@@ -76,7 +78,7 @@ private:
     QString m_error;
     quint64 m_generation = 0;
     std::string m_playingId;
-    std::string m_savingId;
+    std::set<std::string> m_savingIds;
 };
 
 }  // namespace sky

@@ -79,9 +79,10 @@ LibraryService::LibraryService(std::filesystem::path dataDirectory, PlaylistServ
       m_listPath(m_dataDirectory / "listSheet.json"), m_playlists(playlists),
       m_fileOps(StorageFileOps::withDefaults(std::move(fileOps))),
       m_reservations(std::make_shared<ReservationTracker>()),
-      m_pool(std::make_unique<QThreadPool>()) {
+      m_pool(std::make_unique<QThreadPool>()), m_writePool(std::make_unique<QThreadPool>()) {
     qRegisterMetaType<sky::ImportSummary>();
     m_pool->setMaxThreadCount(2);
+    m_writePool->setMaxThreadCount(1);
 }
 
 LibraryService::~LibraryService() {
@@ -90,10 +91,12 @@ LibraryService::~LibraryService() {
 
 void LibraryService::waitForBackgroundWork() {
     m_pool->waitForDone();
+    m_writePool->waitForDone();
 }
 
 void LibraryService::load() {
     m_entries.clear();
+    ++m_entriesVersion;
     m_payloads.clear();
     (void)m_fileOps.ensureDir(m_dataDirectory);
     if (!m_fileOps.exists(m_listPath)) {
@@ -115,6 +118,9 @@ void LibraryService::load() {
 }
 
 Result<void> LibraryService::writeList(const std::vector<SheetEntry> &entries) const {
+    // Background commits and synchronous edits share one file; the mutex
+    // keeps their atomic writes from interleaving.
+    std::lock_guard lock(m_writeMutex);
     OrderedJson array = OrderedJson::array();
     for (const SheetEntry &entry : entries) {
         array.push_back(entry.json());
@@ -385,6 +391,7 @@ void LibraryService::importFiles(std::vector<std::filesystem::path> files) {
                 if (staged > 0) {
                     if (auto saved = writeList(candidateEntries); saved) {
                         m_entries = std::move(candidateEntries);
+                        ++m_entriesVersion;
                         m_payloads.resize(m_entries.size());
                         summary.succeeded = staged;
                         emit changed();
@@ -449,29 +456,71 @@ void LibraryService::importStoreSheet(OrderedJson sheet, StoreSource source, Imp
                     done(prepared.row.error());
                     return;
                 }
-                const std::string createdFile = prepared.row.value()["keyMap"].get<std::string>();
-                if (containsStoreSheet(source.source, source.sourceId)) {
-                    removeCreatedPayloads({createdFile});
-                    prepared.reservation.reset();
-                    done(importError(trUtf8("This sheet is already in your library.")));
-                    return;
-                }
-                std::vector<SheetEntry> candidateEntries = m_entries;
-                candidateEntries.emplace_back(prepared.row.value());
-                if (auto saved = writeList(candidateEntries); !saved) {
-                    removeCreatedPayloads({createdFile});
-                    prepared.reservation.reset();
-                    done(saved.error());
-                    return;
-                }
-                m_entries = std::move(candidateEntries);
-                m_payloads.resize(m_entries.size());
-                prepared.reservation.reset();
-                emit changed();
-                done(Result<void>());
+                m_pendingStoreCommits.push_back(
+                    PendingStoreCommit{std::make_shared<PreparedImport>(std::move(prepared)),
+                                       source, std::move(done)});
+                startNextStoreCommit();
             },
             Qt::QueuedConnection);
     });
+}
+
+void LibraryService::startNextStoreCommit() {
+    if (m_storeCommitActive || m_pendingStoreCommits.empty()) {
+        return;
+    }
+    PendingStoreCommit commit = std::move(m_pendingStoreCommits.front());
+    m_pendingStoreCommits.pop_front();
+    PreparedImport &prepared = *commit.prepared;
+    const std::string createdFile = prepared.row.value()["keyMap"].get<std::string>();
+    // Duplicate check at commit time: two quick saves of the same sheet
+    // both pass the entry check, but only the first one lands here.
+    if (containsStoreSheet(commit.source.source, commit.source.sourceId)) {
+        removeCreatedPayloads({createdFile});
+        prepared.reservation.reset();
+        commit.done(importError(trUtf8("This sheet is already in your library.")));
+        startNextStoreCommit();
+        return;
+    }
+    m_storeCommitActive = true;
+    std::vector<SheetEntry> candidateEntries = m_entries;
+    candidateEntries.emplace_back(prepared.row.value());
+    const std::uint64_t version = m_entriesVersion;
+    m_writePool->start(
+        [this, commit = std::move(commit), candidateEntries, createdFile, version]() mutable {
+            // listSheet.json is dumped and written through to disk here, on
+            // the single write worker, never on the UI thread.
+            Result<void> saved = writeList(candidateEntries);
+            QMetaObject::invokeMethod(
+                this,
+                [this, commit = std::move(commit), candidateEntries = std::move(candidateEntries),
+                 createdFile, version, saved = std::move(saved)]() mutable {
+                    m_storeCommitActive = false;
+                    if (saved && version != m_entriesVersion) {
+                        // Another edit landed while we wrote, so the snapshot
+                        // is stale. Requeue at the front and rewrite from the
+                        // current entries instead of resurrecting old state.
+                        m_pendingStoreCommits.push_front(std::move(commit));
+                        startNextStoreCommit();
+                        return;
+                    }
+                    if (!saved) {
+                        removeCreatedPayloads({createdFile});
+                        commit.prepared->reservation.reset();
+                        commit.done(saved.error());
+                        startNextStoreCommit();
+                        return;
+                    }
+                    m_entries = std::move(candidateEntries);
+                    ++m_entriesVersion;
+                    m_payloads.resize(m_entries.size());
+                    commit.prepared->reservation.reset();
+                    emit changed();
+                    commit.done(Result<void>());
+                    startNextStoreCommit();
+                },
+                Qt::QueuedConnection);
+        });
 }
 
 DeleteSummary LibraryService::commitDelete(const std::vector<int> &targetIndices,
@@ -523,6 +572,7 @@ DeleteSummary LibraryService::commitDelete(const std::vector<int> &targetIndices
     }
 
     m_entries = std::move(candidateEntries);
+    ++m_entriesVersion;
     m_payloads = std::move(candidatePayloads);
     summary.indexCommitted = true;
     summary.deletedKeys = targetKeys;
@@ -597,6 +647,7 @@ Result<void> LibraryService::updateEntryField(int index, const std::string &fiel
                      saved.error().details};
     }
     m_entries = std::move(candidateEntries);
+    ++m_entriesVersion;
     emit changed();
     return {};
 }
@@ -647,6 +698,7 @@ Result<void> LibraryService::saveEditedNotes(int index, const SheetPayload &payl
     }
 
     m_entries = std::move(candidateEntries);
+    ++m_entriesVersion;
     invalidatePayload(index);
     reservation.reset();
 
@@ -798,6 +850,7 @@ void LibraryService::importLegacyRows(std::filesystem::path sourceData,
                     }
                     if (auto saved = writeList(candidateEntries); saved) {
                         m_entries = std::move(candidateEntries);
+                        ++m_entriesVersion;
                         m_payloads.resize(m_entries.size());
                         summary.imported = static_cast<int>(copied.size());
                         emit changed();

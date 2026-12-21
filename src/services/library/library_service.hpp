@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -169,7 +171,14 @@ private:
                                   const std::string &displayName, Result<ParsedSheet> parsed,
                                   const std::optional<StoreSource> &source);
 
+    struct PendingStoreCommit {
+        std::shared_ptr<PreparedImport> prepared;
+        StoreSource source;
+        ImportCallback done;
+    };
+
     Result<void> writeList(const std::vector<SheetEntry> &entries) const;
+    void startNextStoreCommit();
     DeleteSummary commitDelete(const std::vector<int> &targetIndices,
                                std::vector<std::string> preFailedNames);
     void removeCreatedPayloads(const std::vector<std::string> &payloadFiles) const;
@@ -185,6 +194,13 @@ private:
     std::vector<std::shared_ptr<const StoredSheet>> m_payloads;
     std::shared_ptr<ReservationTracker> m_reservations;
     std::unique_ptr<QThreadPool> m_pool;
+    // One worker for listSheet.json commits, so rapid Store saves queue
+    // up in order instead of racing competing snapshots to disk.
+    std::unique_ptr<QThreadPool> m_writePool;
+    mutable std::mutex m_writeMutex;
+    std::deque<PendingStoreCommit> m_pendingStoreCommits;
+    bool m_storeCommitActive = false;
+    std::uint64_t m_entriesVersion = 0;
 };
 
 }  // namespace sky

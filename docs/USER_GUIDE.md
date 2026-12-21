@@ -78,7 +78,9 @@ other windows in the bottom-left corner of the screen. Opening the main window a
 It shows the song's cover when the sheet has one, plus its name and author, and the pill's bottom
 border fills as the song plays. Point at it to reveal previous, play or pause, next, the playlist and hide. The playlist button
 opens the list that's playing directly above the pill, with the current song highlighted; click
-any song in it to play that one instead.
+any song in it to play that one instead. That list is the one you picked the song from, so
+switching tabs or searching afterwards doesn't change the queue or what next and previous play;
+picking a song from another list starts a new queue.
 Clicking it doesn't take keyboard focus away from Sky, and you can drag it wherever you like. Double-click the pill itself, away from its buttons, to bring the main window back. Turn
 it off or back on in **Settings → General → Floating Mini Player**. Sky's exclusive fullscreen mode
 can hide every overlay, so use borderless or windowed mode if the pill doesn't appear in game.

@@ -207,14 +207,14 @@ TEST_CASE("PlayerController supersedes stale async selection and reacts to libra
 
 TEST_CASE("the now-playing queue matches what next and previous step through") {
     PlayerFixture f;
+    // The view puts B before A, as a reordered playlist would. Picking B
+    // captures that order, duplicates and stale indices dropped.
+    f.controller.setVisibleIndicesProvider([] { return std::vector<int>{1, 0, 1, 99}; });
+    f.controller.setVisibleListTitleProvider([] { return QStringLiteral("My Playlist"); });
     bool loaded = false;
     f.controller.selectLocal(1, false, [&] { loaded = true; });
     REQUIRE(waitUntil([&] { return loaded; }));
 
-    // The view puts B before A, as a reordered playlist would, and the
-    // queue keeps that order because neighbour() steps through it.
-    f.controller.setVisibleIndicesProvider([] { return std::vector<int>{1, 0, 1, 99}; });
-    f.controller.setVisibleListTitleProvider([] { return QStringLiteral("My Playlist"); });
     PlaybackQueue queue = f.controller.nowPlayingQueue();
     CHECK(queue.title == QStringLiteral("My Playlist"));
     REQUIRE(queue.songs.size() == 2);
@@ -223,19 +223,23 @@ TEST_CASE("the now-playing queue matches what next and previous step through") {
     CHECK(queue.songs[1].title == QStringLiteral("Song A"));
     CHECK_FALSE(queue.songs[1].current);
 
-    // A search filter hiding the current song keeps it as the anchor row.
+    // The screen moves on - another tab, a search filter hiding the
+    // current song, then no local list at all. The session's queue and
+    // its title don't follow it.
     f.controller.setVisibleIndicesProvider([] { return std::vector<int>{0}; });
+    f.controller.setVisibleListTitleProvider([] { return QStringLiteral("All Songs"); });
+    queue = f.controller.nowPlayingQueue();
+    CHECK(queue.title == QStringLiteral("My Playlist"));
+    REQUIRE(queue.songs.size() == 2);
+    CHECK(queue.songs[0].title == QStringLiteral("Song B"));
+    CHECK(queue.songs[0].current);
+    f.controller.setVisibleIndicesProvider([] { return std::vector<int>{}; });
     queue = f.controller.nowPlayingQueue();
     REQUIRE(queue.songs.size() == 2);
     CHECK(queue.songs[0].current);
 
-    // No local list showing: the current song stands alone, honestly titled.
-    f.controller.setVisibleIndicesProvider([] { return std::vector<int>{}; });
-    queue = f.controller.nowPlayingQueue();
-    REQUIRE(queue.songs.size() == 1);
-    CHECK(queue.songs[0].current);
-
-    // Direct Store playback has no queue to invent.
+    // Direct Store playback has no queue to invent, and it clears the old
+    // session's queue with it.
     f.controller.setRemoteTarget("Store Song", "Someone", "", {}, {});
     queue = f.controller.nowPlayingQueue();
     REQUIRE(queue.songs.size() == 1);
@@ -243,9 +247,81 @@ TEST_CASE("the now-playing queue matches what next and previous step through") {
     CHECK(queue.songs[0].title == QStringLiteral("Store Song"));
     CHECK(queue.songs[0].current);
 
-    // Picking a queue song while paused selects and starts it.
+    // A fresh manual pick captures the list on screen then, and picking a
+    // queue song while paused selects and starts it inside that queue.
     f.controller.setVisibleIndicesProvider([] { return std::vector<int>{0, 1}; });
+    loaded = false;
+    f.controller.selectLocal(1, false, [&] { loaded = true; });
+    REQUIRE(waitUntil([&] { return loaded; }));
     f.controller.playQueueSong(0);
-    REQUIRE(waitUntil([&] { return f.controller.target().name == "Song A" && f.controller.isPlaying(); }));
+    REQUIRE(waitUntil(
+        [&] { return f.controller.target().name == "Song A" && f.controller.isPlaying(); }));
+    CHECK(f.controller.nowPlayingQueue().songs.size() == 2);
     f.controller.togglePlay();
+}
+
+TEST_CASE("the queue belongs to the playback session, not the screen") {
+    PlayerFixture f;
+    const auto c = f.dir.path() / "in" / "SongC.json";
+    const auto d = f.dir.path() / "in" / "SongD.json";
+    writeFile(c, R"([{"name":"Song C","bpm":60,"songNotes":[{"time":0,"key":"Key4"}]}])");
+    writeFile(d, R"([{"name":"Song D","bpm":60,"songNotes":[{"time":0,"key":"Key5"}]}])");
+    bool imported = false;
+    QObject::connect(&f.library, &LibraryService::importFinished,
+                     [&](const ImportSummary &) { imported = true; });
+    f.library.importFiles({c, d});
+    REQUIRE(waitUntil([&] { return imported; }));
+    REQUIRE(f.library.size() == 4);  // A, B, C, D in library order
+
+    // A playlist holding C, A, D in that order; B isn't in it. Picking C
+    // captures exactly that session.
+    f.controller.setVisibleIndicesProvider([] { return std::vector<int>{2, 0, 3}; });
+    f.controller.setVisibleListTitleProvider([] { return QStringLiteral("Set List"); });
+    bool loaded = false;
+    f.controller.selectLocal(2, false, [&] { loaded = true; });
+    REQUIRE(waitUntil([&] { return loaded; }));
+
+    // Switch to a tab showing only B. Next still plays A, the song after C
+    // in the captured order, and the panel shows the same three songs.
+    f.controller.setVisibleIndicesProvider([] { return std::vector<int>{1}; });
+    f.controller.setVisibleListTitleProvider([] { return QStringLiteral("Favorite"); });
+    f.controller.next();
+    REQUIRE(waitUntil([&] { return f.controller.target().name == "Song A"; }));
+    PlaybackQueue queue = f.controller.nowPlayingQueue();
+    CHECK(queue.title == QStringLiteral("Set List"));
+    REQUIRE(queue.songs.size() == 3);
+    CHECK(queue.songs[0].title == QStringLiteral("Song C"));
+    CHECK(queue.songs[1].title == QStringLiteral("Song A"));
+    CHECK(queue.songs[1].current);
+    CHECK(queue.songs[2].title == QStringLiteral("Song D"));
+
+    // Renames read fresh, because the queue stores identities. A deleted
+    // song quietly leaves both the panel and the walk.
+    REQUIRE(f.library.updateEntryField(2, "name", "Song C2").ok());
+    CHECK(f.controller.nowPlayingQueue().songs[0].title == QStringLiteral("Song C2"));
+    REQUIRE(f.library.deleteSheet(3).ok());
+    queue = f.controller.nowPlayingQueue();
+    REQUIRE(queue.songs.size() == 2);
+    CHECK(queue.songs[1].current);
+
+    // Shuffle draws from the captured queue too: with D deleted and A
+    // playing, the only candidate is C. B, still on screen, can't appear.
+    f.controller.cycleLoopMode();
+    f.controller.cycleLoopMode();
+    f.controller.cycleLoopMode();
+    REQUIRE(f.controller.loopMode() == LoopMode::Shuffle);
+    f.controller.togglePlay();
+    const auto requestsBefore = f.playback.requests.size();
+    f.playback.finishNaturally();
+    REQUIRE(waitUntil(
+        [&] {
+            return f.controller.target().name == "Song C2" &&
+                   f.playback.requests.size() == requestsBefore + 1;
+        },
+        2000));
+    f.controller.togglePlay();
+
+    // Previous wraps inside the same queue, back to A.
+    f.controller.previous();
+    REQUIRE(waitUntil([&] { return f.controller.target().name == "Song A"; }));
 }

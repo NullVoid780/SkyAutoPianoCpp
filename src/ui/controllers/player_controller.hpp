@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -44,9 +45,10 @@ struct PlaybackQueueSong {
     bool current = false;
 };
 
-// The list previous/next actually step through, titled by the view that
-// supplied it. A direct Store song (or a local song while no local list is
-// showing) has no queue to step through, so it appears on its own.
+// The queue the current playback session owns, captured from the list on
+// screen when the user manually picked a song. Switching tabs or filters
+// afterwards changes neither this list nor what next/previous play. A
+// direct Store song has no local queue, so it appears on its own.
 struct PlaybackQueue {
     QString title;
     std::vector<PlaybackQueueSong> songs;
@@ -99,6 +101,19 @@ private:
     void setPlaying(bool playing);
     void setPosition(int seconds);
     void applyTarget(PlaybackTarget target);
+    // Song identities in captured order, so edits read fresh and deleted
+    // songs simply stop resolving instead of freezing display strings.
+    struct CapturedQueue {
+        QString title;
+        std::vector<std::string> keys;
+    };
+    CapturedQueue captureQueue(int selectedIndex) const;
+    // The one accessor behind the panel, next/previous and shuffle:
+    // captured keys resolved to current library indices, missing songs
+    // dropped. They cannot drift apart because there is nothing to drift.
+    std::vector<int> queueIndices() const;
+    void selectLocalInQueue(int index, bool trackRecentPlay, std::function<void()> then,
+                            std::optional<CapturedQueue> captured = std::nullopt);
     int neighbour(int direction) const;
     int randomNeighbour() const;
     void advanceRandom();
@@ -113,6 +128,7 @@ private:
     VisibleIndices m_visible;
     VisibleListTitle m_visibleTitle;
     PlaybackTarget m_target;
+    CapturedQueue m_queue;
     QTimer *m_loopTimer;
     bool m_playing = false;
     bool m_manualStop = false;

@@ -240,7 +240,7 @@ TEST_CASE("the now-playing queue matches what next and previous step through") {
 
     // Direct Store playback has no queue to invent, and it clears the old
     // session's queue with it.
-    f.controller.setRemoteTarget("Store Song", "Someone", "", {}, {});
+    f.controller.setRemoteTarget("Store Song", "Someone", {}, {});
     queue = f.controller.nowPlayingQueue();
     REQUIRE(queue.songs.size() == 1);
     CHECK(queue.songs[0].index == -1);

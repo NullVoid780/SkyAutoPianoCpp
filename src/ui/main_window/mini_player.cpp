@@ -10,19 +10,16 @@
 #include <QScreen>
 #include <QShowEvent>
 #include <QTimer>
-#include <QWheelEvent>
-#include <QUrl>
 #include <QVariantAnimation>
+#include <QWheelEvent>
 
 #include <algorithm>
 #include <cmath>
 
 #include "core/string_utils.hpp"
 #include "core/translator.hpp"
-#include "net/http_client.hpp"
 #include "platform/window_attributes.hpp"
 #include "services/settings/config_service.hpp"
-#include "services/store/store_mapping.hpp"
 #include "ui/animation/horizontal_expand.hpp"
 #include "ui/controllers/player_controller.hpp"
 #include "ui/core/easing.hpp"
@@ -48,11 +45,9 @@ constexpr int kHeight = 46;
 // this hair of room to keep the border stroke from clipping.
 constexpr qreal kInset = 1.0;
 constexpr qreal kCoverSize = 32.0;
-constexpr qreal kCoverRadius = 7.0;
 // The auto-piano mark is wider than the old music note, so it gets a
 // little more of the 32 px circle; the circle and its margins don't move.
 constexpr int kCoverGlyph = 18;
-constexpr int kCoverCacheSide = 128;  // 4x the cover, for high-DPI screens
 constexpr qreal kTextRightPadding = 14.0;
 constexpr qreal kTextControlGap = 12.0;
 constexpr qreal kTitleTop = 4.0;
@@ -108,10 +103,10 @@ constexpr int kPanelRise = 10;
 constexpr int kPanelOpenMs = 190;
 constexpr int kPanelCloseMs = 150;
 
-// The cover slot's one margin, derived from the body so the left inset,
+// The icon slot's one margin, derived from the body so the left inset,
 // the top and bottom insets and the gap to the text all stay equal at any
-// pill height. Real covers and the round placeholder share the slot, so
-// artwork arriving or going away never moves anything.
+// pill height. The round auto-piano badge always sits in the slot, so
+// the badge never moves anything around it.
 qreal coverMargin(const QRectF &pill) {
     return (pill.height() - kCoverSize) / 2.0;
 }
@@ -131,14 +126,6 @@ QPainterPath bottomBorderPath(const QRectF &pill, qreal fraction) {
         path.lineTo(points[i]);
     }
     return path;
-}
-
-QPixmap centreCrop(const QPixmap &source) {
-    if (source.isNull() || source.width() == source.height()) {
-        return source;
-    }
-    const int side = std::min(source.width(), source.height());
-    return source.copy((source.width() - side) / 2, (source.height() - side) / 2, side, side);
 }
 
 }  // namespace
@@ -247,8 +234,7 @@ QRect miniPlayerQueuePanelRect(const QRect &pill, const QSize &panel, const QRec
     if (above < available.top() && below + panel.height() - 1 <= available.bottom()) {
         y = below;
     }
-    return {clampCoordinate(pill.left(), available.left(),
-                            available.right() - panel.width() + 1),
+    return {clampCoordinate(pill.left(), available.left(), available.right() - panel.width() + 1),
             clampCoordinate(y, available.top(), available.bottom() - panel.height() + 1),
             panel.width(), panel.height()};
 }
@@ -301,8 +287,8 @@ void MiniPlayerQueuePanel::animateReveal(qreal target, int durationMs) {
     }
     // Duration scales with the distance left, so reversing mid-animation
     // picks up from the current frame instead of restarting.
-    m_revealAnimation->setEasingCurve(easingCurve(target > m_reveal ? Easing::EaseOut
-                                                                     : Easing::Ease));
+    m_revealAnimation->setEasingCurve(
+        easingCurve(target > m_reveal ? Easing::EaseOut : Easing::Ease));
     m_revealAnimation->setDuration(
         std::max(60, static_cast<int>(std::lround(durationMs * distance))));
     m_revealAnimation->setStartValue(m_reveal);
@@ -375,8 +361,8 @@ QRect MiniPlayerQueuePanel::rowRect(int row) const {
 }
 
 int MiniPlayerQueuePanel::maxScroll() const {
-    return std::max(0, static_cast<int>(m_queue.songs.size()) * kPanelRowHeight -
-                           rowsRect().height());
+    return std::max(0,
+                    static_cast<int>(m_queue.songs.size()) * kPanelRowHeight - rowsRect().height());
 }
 
 QRect MiniPlayerQueuePanel::thumbRect() const {
@@ -385,8 +371,7 @@ QRect MiniPlayerQueuePanel::thumbRect() const {
         return {};
     }
     const QRect rows = rowsRect();
-    const int thumb = std::max(28, rows.height() * rows.height() /
-                                       (rows.height() + range));
+    const int thumb = std::max(28, rows.height() * rows.height() / (rows.height() + range));
     const int y = rows.top() + (rows.height() - thumb) * m_scroll / range;
     return {width() - 7, y, 4, thumb};
 }
@@ -402,9 +387,9 @@ int MiniPlayerQueuePanel::rowAt(const QPoint &point) const {
 void MiniPlayerQueuePanel::scrollToCurrent() {
     for (int i = 0; i < static_cast<int>(m_queue.songs.size()); ++i) {
         if (m_queue.songs[static_cast<std::size_t>(i)].current) {
-            m_scroll = std::clamp(i * kPanelRowHeight - rowsRect().height() / 2 +
-                                      kPanelRowHeight / 2,
-                                  0, maxScroll());
+            m_scroll =
+                std::clamp(i * kPanelRowHeight - rowsRect().height() / 2 + kPanelRowHeight / 2, 0,
+                           maxScroll());
             return;
         }
     }
@@ -510,15 +495,13 @@ void MiniPlayerQueuePanel::paintEvent(QPaintEvent *) {
     painter.setFont(headingFont);
     painter.setPen(theme.fontColor);
     const qreal headingWidth = width() - 2 * kPanelTextInset - 36;
-    painter.drawText(QRectF(kPanelTextInset, 0, headingWidth, kPanelHeader),
-                     Qt::AlignLeft | Qt::AlignVCenter,
-                     QFontMetricsF(headingFont).elidedText(m_queue.title, Qt::ElideRight,
-                                                            headingWidth));
+    painter.drawText(
+        QRectF(kPanelTextInset, 0, headingWidth, kPanelHeader), Qt::AlignLeft | Qt::AlignVCenter,
+        QFontMetricsF(headingFont).elidedText(m_queue.title, Qt::ElideRight, headingWidth));
     painter.setFont(authorFont);
     painter.setPen(withAlpha(theme.fontColor, 0.58));
     painter.drawText(QRectF(width() - kPanelTextInset - 36, 0, 36, kPanelHeader),
-                     Qt::AlignRight | Qt::AlignVCenter,
-                     QString::number(m_queue.songs.size()));
+                     Qt::AlignRight | Qt::AlignVCenter, QString::number(m_queue.songs.size()));
     painter.setPen(QPen(withAlpha(theme.fontColor, 0.10), 1.0));
     painter.drawLine(QPointF(kPanelTextInset, kPanelHeader - 0.5),
                      QPointF(width() - kPanelTextInset, kPanelHeader - 0.5));
@@ -544,8 +527,8 @@ void MiniPlayerQueuePanel::paintEvent(QPaintEvent *) {
             // active tab sits on an accent fill. The panel row has no
             // fill, so the bar stays the theme accent itself.
             const QRectF bar(row.left() + kPlayingBarInset,
-                             QRectF(row).center().y() - kPlayingBarHeight / 2.0,
-                             kPlayingBarWidth, kPlayingBarHeight);
+                             QRectF(row).center().y() - kPlayingBarHeight / 2.0, kPlayingBarWidth,
+                             kPlayingBarHeight);
             paintPill(painter, bar, theme.hoverColor);
         }
         // Title and author move together. textWidth derives from left,
@@ -561,10 +544,9 @@ void MiniPlayerQueuePanel::paintEvent(QPaintEvent *) {
                          QFontMetricsF(font).elidedText(song.title, Qt::ElideRight, textWidth));
         painter.setFont(authorFont);
         painter.setPen(withAlpha(theme.fontColor, 0.68));
-        painter.drawText(QRectF(left, row.top() + 22, textWidth, 16),
-                         Qt::AlignLeft | Qt::AlignVCenter,
-                         QFontMetricsF(authorFont).elidedText(song.author, Qt::ElideRight,
-                                                               textWidth));
+        painter.drawText(
+            QRectF(left, row.top() + 22, textWidth, 16), Qt::AlignLeft | Qt::AlignVCenter,
+            QFontMetricsF(authorFont).elidedText(song.author, Qt::ElideRight, textWidth));
     }
     painter.restore();
 
@@ -578,7 +560,6 @@ MiniPlayerWindow::MiniPlayerWindow(PlayerController &player, ConfigService &conf
                            Qt::WindowDoesNotAcceptFocus),
       m_player(player), m_config(config),
       m_expand(new HorizontalExpand(this, kCollapsedWidth, kExpandedWidth, 220, this)),
-      m_http(new HttpClient({QString::fromLatin1(kStoreApiHost)}, this)),
       m_progressAnimation(new QVariantAnimation(this)), m_panel(new MiniPlayerQueuePanel()),
       m_hoverTimer(new QTimer(this)) {
     setAttribute(Qt::WA_TranslucentBackground);
@@ -692,7 +673,8 @@ MiniPlayerWindow::Control MiniPlayerWindow::controlAt(const QPointF &point) cons
     if (m_expand->progress() < 0.65) {
         return Control::None;
     }
-    for (const Control control : {Control::Previous, Control::Play, Control::Next, Control::Queue, Control::Hide}) {
+    for (const Control control :
+         {Control::Previous, Control::Play, Control::Next, Control::Queue, Control::Hide}) {
         if (controlRect(control).contains(point)) {
             return control;
         }
@@ -794,14 +776,6 @@ void MiniPlayerWindow::scheduleHoverCheck() {
 }
 
 void MiniPlayerWindow::refreshTarget() {
-    const QString cover = toQString(m_player.target().coverUrl);
-    if (cover != m_coverUrl) {
-        m_coverUrl = cover;
-        m_cover = m_coverCache.value(cover);
-        if (m_cover.isNull() && !cover.isEmpty()) {
-            fetchCover(cover);
-        }
-    }
     refreshProgress(false);
     updateToolTip();
     update();
@@ -824,32 +798,6 @@ void MiniPlayerWindow::refreshProgress(bool animated) {
     m_progressAnimation->setStartValue(m_progress);
     m_progressAnimation->setEndValue(wanted);
     m_progressAnimation->start();
-}
-
-void MiniPlayerWindow::fetchCover(const QString &url) {
-    const quint64 token = ++m_coverToken;
-    HttpRequest request;
-    request.url = QUrl(url);
-    request.maxBytes = 4 * 1024 * 1024;
-    QPointer<MiniPlayerWindow> self(this);
-    m_http->send(request, [self, token, url](Result<HttpResponse> result) {
-        if (!self || token != self->m_coverToken || url != self->m_coverUrl || !result ||
-            !result.value().isSuccess()) {
-            return;
-        }
-        QPixmap cover;
-        if (!cover.loadFromData(result.value().body) || cover.isNull()) {
-            return;
-        }
-        cover = centreCrop(cover).scaled(kCoverCacheSide, kCoverCacheSide, Qt::KeepAspectRatio,
-                                         Qt::SmoothTransformation);
-        if (self->m_coverCache.size() >= 24) {
-            self->m_coverCache.clear();
-        }
-        self->m_coverCache.insert(url, cover);
-        self->m_cover = cover;
-        self->update();
-    });
 }
 
 void MiniPlayerWindow::persistPosition() {
@@ -1025,29 +973,25 @@ void MiniPlayerWindow::paintEvent(QPaintEvent *) {
     painter.drawPath(roundedPath(pill.adjusted(0.5, 0.5, -0.5, -0.5), radius - 0.5));
 
     const QRectF cover = miniPlayerCoverRect(pill);
-    // Real covers keep the rounded-square treatment; the auto-piano
-    // placeholder is a full circle, so it reads as an icon badge rather
-    // than missing artwork. Both share one slot whose left, top, bottom
-    // and text margins are all the same derived value.
-    const qreal coverRadius = m_cover.isNull() ? kCoverSize / 2.0 : kCoverRadius;
+    // The auto-piano badge is a full circle, so it reads as an icon
+    // rather than missing artwork. Its slot's left, top, bottom and text
+    // margins are all the same derived value. There is no cover art path
+    // on purpose: the pill never touches the network.
+    const qreal coverRadius = kCoverSize / 2.0;
     painter.save();
     painter.setClipPath(roundedPath(cover, coverRadius));
-    if (!m_cover.isNull()) {
-        painter.drawPixmap(cover, m_cover, QRectF(m_cover.rect()));
-    } else {
-        QLinearGradient gradient(cover.topLeft(), cover.bottomRight());
-        gradient.setColorAt(0.0, blend(theme.cardFill, theme.hoverColor, 0.28));
-        gradient.setColorAt(1.0, blend(theme.cardFill, theme.cardSelectedTint, 0.42));
-        painter.fillRect(cover, gradient);
-        // The app mark's piano keys with a play triangle where its circle
-        // sits: a piano playing itself, not generic music. One tinted
-        // silhouette, so every theme recolors it the way the note did.
-        const QPixmap glyph = IconCache::pixmap(QStringLiteral("auto-piano"), kCoverGlyph,
-                                                theme.hoverColor, devicePixelRatioF());
-        painter.drawPixmap(
-            QPointF(cover.center().x() - kCoverGlyph / 2.0, cover.center().y() - kCoverGlyph / 2.0),
-            glyph);
-    }
+    QLinearGradient gradient(cover.topLeft(), cover.bottomRight());
+    gradient.setColorAt(0.0, blend(theme.cardFill, theme.hoverColor, 0.28));
+    gradient.setColorAt(1.0, blend(theme.cardFill, theme.cardSelectedTint, 0.42));
+    painter.fillRect(cover, gradient);
+    // The app mark's piano keys with a play triangle where its circle
+    // sits: a piano playing itself, not generic music. One tinted
+    // silhouette, so every theme recolors it.
+    const QPixmap glyph = IconCache::pixmap(QStringLiteral("auto-piano"), kCoverGlyph,
+                                            theme.hoverColor, devicePixelRatioF());
+    painter.drawPixmap(
+        QPointF(cover.center().x() - kCoverGlyph / 2.0, cover.center().y() - kCoverGlyph / 2.0),
+        glyph);
     painter.restore();
     painter.setPen(QPen(withAlpha(theme.fontColor, 0.12), 1.0));
     painter.drawPath(roundedPath(cover.adjusted(0.5, 0.5, -0.5, -0.5), coverRadius - 0.5));

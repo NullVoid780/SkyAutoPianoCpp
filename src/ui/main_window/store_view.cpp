@@ -360,8 +360,7 @@ void StoreView::play(const std::string &id) {
             }
             const OrderedJson &sheet = prepared.value().normalizedSheet;
             self->m_player.setRemoteTarget(sheet.value("name", std::string()), snapshot.author,
-                                           snapshot.coverUrl, prepared.value().keyMap,
-                                           prepared.value().playbackNotes);
+                                           prepared.value().keyMap, prepared.value().playbackNotes);
             self->m_player.togglePlay();
             self->m_store.recordPlayerStart(
                 snapshot.id, snapshot.sourceType.empty() ? "user" : snapshot.sourceType);

@@ -75,7 +75,7 @@ Choose in **Settings → General → Playback Mode**:
 
 Once you pick a song and the main window is minimized or hidden, a small pill stays above your
 other windows in the bottom-left corner of the screen. Opening the main window again puts the pill away.
-It shows the song's cover when the sheet has one, plus its name and author, and the pill's bottom
+It shows the song's name and author next to the auto-piano badge, and the pill's bottom
 border fills as the song plays. Point at it to reveal previous, play or pause, next, the playlist and hide. The playlist button
 opens the list that's playing directly above the pill, with the current song highlighted; click
 any song in it to play that one instead. That list is the one you picked the song from, so

@@ -202,7 +202,6 @@ void PlayerController::selectLocalInQueue(int index, bool trackRecentPlay,
         target.payloadKey = key;
         target.name = row->name();
         target.author = row->author();
-        target.coverUrl = row->coverUrl();
         target.hasHoldNotes = row->hasHoldNotes() || payload.hasHoldNotes;
         target.keyMap = payload.keyMap;
         if (payload.hasHoldNotes && payload.playbackNotes) {
@@ -223,15 +222,13 @@ void PlayerController::selectLocalInQueue(int index, bool trackRecentPlay,
 }
 
 void PlayerController::setRemoteTarget(const std::string &name, const std::string &author,
-                                       const std::string &coverUrl, KeyMap keyMap,
-                                       std::vector<PlaybackNote> notes) {
+                                       KeyMap keyMap, std::vector<PlaybackNote> notes) {
     ++m_selectionToken;
     m_queue = {};  // Direct Store playback owns no local queue.
     PlaybackTarget target;
     target.kind = PlaybackTarget::Kind::Remote;
     target.name = name;
     target.author = author;
-    target.coverUrl = coverUrl;
     target.hasHoldNotes = !notes.empty();
     target.keyMap = std::move(keyMap);
     target.notes = std::move(notes);
@@ -379,11 +376,9 @@ void PlayerController::onLibraryChanged() {
     if (index >= 0) {
         m_target.index = index;
         if (const SheetEntry *row = m_library.entry(index);
-            row && (row->name() != m_target.name || row->author() != m_target.author ||
-                    row->coverUrl() != m_target.coverUrl)) {
+            row && (row->name() != m_target.name || row->author() != m_target.author)) {
             m_target.name = row->name();
             m_target.author = row->author();
-            m_target.coverUrl = row->coverUrl();
             emit targetChanged();
         }
         return;

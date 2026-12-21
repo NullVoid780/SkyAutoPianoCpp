@@ -38,4 +38,17 @@ void applyTitleBarColors(QWidget *window, const QColor &fill, const QColor &text
     DwmSetWindowAttribute(hwnd, kBorderColor, &edge, sizeof(edge));
 }
 
+void applyNonActivatingTopmost(QWidget *window)
+{
+    if (!window) {
+        return;
+    }
+    const auto hwnd = reinterpret_cast<HWND>(window->winId());
+    const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    SetWindowLongPtrW(hwnd, GWL_EXSTYLE,
+                      style | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW);
+    SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+}
+
 }  // namespace sky

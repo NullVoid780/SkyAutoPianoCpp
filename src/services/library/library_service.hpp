@@ -31,6 +31,7 @@ struct StoreSource {
     std::string source = "sky-sheet-store";
     std::string sourceId;
     std::string sourceUrl;
+    std::string coverUrl;
 };
 
 struct ImportFailure {

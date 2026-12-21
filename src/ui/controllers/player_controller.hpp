@@ -28,6 +28,8 @@ struct PlaybackTarget {
     int index = -1;
     std::string payloadKey;
     std::string name;
+    std::string author;
+    std::string coverUrl;
     bool hasHoldNotes = false;
     KeyMap keyMap;
     std::vector<PlaybackNote> notes;
@@ -46,7 +48,9 @@ public:
     void setVisibleIndicesProvider(VisibleIndices provider);
 
     void selectLocal(int index, bool trackRecentPlay, std::function<void()> then = {});
-    void setRemoteTarget(const std::string &name, KeyMap keyMap, std::vector<PlaybackNote> notes);
+    void setRemoteTarget(const std::string &name, const std::string &author,
+                         const std::string &coverUrl, KeyMap keyMap,
+                         std::vector<PlaybackNote> notes);
     void togglePlay();
     void previous();
     void next();

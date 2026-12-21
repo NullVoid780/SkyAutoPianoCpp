@@ -315,8 +315,9 @@ void StoreView::play(const std::string &id) {
                 self->m_player.togglePlay();
             }
             const OrderedJson &sheet = prepared.value().normalizedSheet;
-            self->m_player.setRemoteTarget(sheet.value("name", std::string()),
-                                           prepared.value().keyMap, prepared.value().playbackNotes);
+            self->m_player.setRemoteTarget(sheet.value("name", std::string()), snapshot.author,
+                                           snapshot.coverUrl, prepared.value().keyMap,
+                                           prepared.value().playbackNotes);
             self->m_player.togglePlay();
             self->m_store.recordPlayerStart(
                 snapshot.id, snapshot.sourceType.empty() ? "user" : snapshot.sourceType);
@@ -368,7 +369,8 @@ void StoreView::save(const std::string &id) {
             finish();
             return;
         }
-        const StoreSource source{"sky-sheet-store", snapshot.id, snapshot.sourceUrl};
+        const StoreSource source{"sky-sheet-store", snapshot.id, snapshot.sourceUrl,
+                                 snapshot.coverUrl};
         self->m_library.importStoreSheet(
             prepared.value().normalizedSheet, source, [self, snapshot, finish](Result<void> saved) {
                 if (!self) {

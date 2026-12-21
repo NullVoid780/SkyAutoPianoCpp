@@ -319,6 +319,7 @@ OrderedJson SettingsWindow::mergedJson(const Config &form) const
     next["panel"]["minimizeOnPlay"] = form.panel.minimizeOnPlay;
     next["panel"]["pauseWhenUnfocused"] = form.panel.pauseWhenUnfocused;
     next["panel"]["pauseWhenInstrumentClosed"] = form.panel.pauseWhenInstrumentClosed;
+    next["panel"]["miniPlayer"] = form.panel.miniPlayer;
     next["panel"]["playbackMode"] = playbackModeName(form.panel.playbackMode);
     OrderedJson keys = OrderedJson::array();
     for (const std::string &key : form.keyboard.keys) {

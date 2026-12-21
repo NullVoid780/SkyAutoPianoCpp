@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <optional>
 #include <string>
 
 namespace sky {
@@ -16,6 +17,9 @@ struct PanelConfig {
     bool minimizeOnPlay = true;
     bool pauseWhenUnfocused = true;
     bool pauseWhenInstrumentClosed = true;
+    bool miniPlayer = true;
+    std::optional<int> miniPlayerX;
+    std::optional<int> miniPlayerY;
     PlaybackMode playbackMode = PlaybackMode::Lite;
 };
 

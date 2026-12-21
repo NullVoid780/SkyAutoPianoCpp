@@ -316,6 +316,9 @@ LibraryService::prepare(const std::filesystem::path &dataDirectory, const Storag
         row["source"] = source->source;
         row["sourceId"] = source->sourceId;
         row["sourceUrl"] = source->sourceUrl;
+        if (!source->coverUrl.empty()) {
+            row["coverUrl"] = source->coverUrl;
+        }
     }
     prepared.row = std::move(row);
     prepared.reservation = std::move(reservation);

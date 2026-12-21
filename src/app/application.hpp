@@ -10,6 +10,8 @@
 #include "services/library/library_service.hpp"
 #include "services/notifications/toast_service.hpp"
 
+class QEvent;
+
 namespace sky {
 
 class ChangelogPanel;
@@ -25,6 +27,7 @@ class EditorWindow;
 class FavoritesService;
 class LibraryService;
 class MainWindow;
+class MiniPlayerWindow;
 class PlaybackService;
 class PlayerController;
 class PlaylistService;
@@ -78,6 +81,7 @@ private:
     void refreshCrashList();
     OrderedJson diagnostics() const;
     void applyStartupLayout();
+    void updateMiniPlayerPresence(const QEvent *event = nullptr);
     void tell(const Toast &toast);
 
     std::unique_ptr<ConfigService> m_config;
@@ -96,6 +100,7 @@ private:
     std::unique_ptr<PlayerController> m_player;
     std::unique_ptr<LegacyMigrationCoordinator> m_legacy;
     std::unique_ptr<MainWindow> m_mainWindow;
+    std::unique_ptr<MiniPlayerWindow> m_miniPlayer;
     QPointer<SettingsWindow> m_settings;
     QPointer<EditorWindow> m_editor;
     TrayNotification *m_tray = nullptr;

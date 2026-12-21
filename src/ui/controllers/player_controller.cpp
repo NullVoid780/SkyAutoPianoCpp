@@ -94,6 +94,8 @@ void PlayerController::selectLocal(int index, bool trackRecentPlay, std::functio
         target.index = current;
         target.payloadKey = key;
         target.name = row->name();
+        target.author = row->author();
+        target.coverUrl = row->coverUrl();
         target.hasHoldNotes = row->hasHoldNotes() || payload.hasHoldNotes;
         target.keyMap = payload.keyMap;
         if (payload.hasHoldNotes && payload.playbackNotes) {
@@ -109,12 +111,15 @@ void PlayerController::selectLocal(int index, bool trackRecentPlay, std::functio
     });
 }
 
-void PlayerController::setRemoteTarget(const std::string &name, KeyMap keyMap,
+void PlayerController::setRemoteTarget(const std::string &name, const std::string &author,
+                                       const std::string &coverUrl, KeyMap keyMap,
                                        std::vector<PlaybackNote> notes) {
     ++m_selectionToken;
     PlaybackTarget target;
     target.kind = PlaybackTarget::Kind::Remote;
     target.name = name;
+    target.author = author;
+    target.coverUrl = coverUrl;
     target.hasHoldNotes = !notes.empty();
     target.keyMap = std::move(keyMap);
     target.notes = std::move(notes);
@@ -288,8 +293,12 @@ void PlayerController::onLibraryChanged() {
     const int index = m_library.indexOfPayload(m_target.payloadKey);
     if (index >= 0) {
         m_target.index = index;
-        if (const SheetEntry *row = m_library.entry(index); row && row->name() != m_target.name) {
+        if (const SheetEntry *row = m_library.entry(index);
+            row && (row->name() != m_target.name || row->author() != m_target.author ||
+                    row->coverUrl() != m_target.coverUrl)) {
             m_target.name = row->name();
+            m_target.author = row->author();
+            m_target.coverUrl = row->coverUrl();
             emit targetChanged();
         }
         return;

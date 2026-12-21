@@ -1,7 +1,10 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <atomic>
+#include <chrono>
 #include <fstream>
+#include <mutex>
+#include <thread>
 
 #include "codec/sheet_exporter.hpp"
 #include "core/base64.hpp"
@@ -259,6 +262,85 @@ TEST_CASE("rapid store saves queue in order and a concurrent duplicate is reject
         }
     }
     CHECK(jsonFiles == 4);  // listSheet.json plus three payloads
+}
+
+TEST_CASE("deleting a song while a store save is writing never resurrects it") {
+    ensureCoreApp();
+    TempDir dir;
+    PlaylistService playlists(dir.path());
+    playlists.load();
+    // Record every listSheet.json write, and hold the Store save's write
+    // open long enough for the delete to arrive while it's in flight.
+    std::mutex writesMutex;
+    std::vector<std::string> listWrites;
+    std::atomic<bool> storeWriteStarted{false};
+    StorageFileOps ops = StorageFileOps::native();
+    const auto nativeWrite = ops.atomicWrite;
+    ops.atomicWrite = [&](const std::filesystem::path &file, std::string_view bytes) {
+        if (file.filename() == "listSheet.json") {
+            {
+                std::lock_guard lock(writesMutex);
+                listWrites.emplace_back(bytes);
+            }
+            if (bytes.find("Store New") != std::string_view::npos) {
+                storeWriteStarted = true;
+                std::this_thread::sleep_for(std::chrono::milliseconds(400));
+            }
+        }
+        return nativeWrite(file, bytes);
+    };
+
+    LibraryService library(dir.path(), playlists, ops);
+    library.load();
+    const auto victim = dir.path() / "in" / "victim.txt";
+    writeFile(victim, "240\nA1");
+    bool imported = false;
+    QObject::connect(&library, &LibraryService::importFinished,
+                     [&](const ImportSummary &) { imported = true; });
+    library.importFiles({victim});
+    REQUIRE(waitUntil([&] { return imported; }));
+    REQUIRE(library.size() == 1);
+    const std::string victimKey = library.entry(0)->payloadFile();
+    {
+        std::lock_guard lock(writesMutex);
+        listWrites.clear();
+    }
+
+    OrderedJson sheet = OrderedJson::parse(
+        R"({"name":"Store New","author":"A","transcribedBy":"T","isComposed":true,"bpm":100,"bitsPerPage":15,"pitchLevel":0,"isEncrypted":false,"songNotes":[{"time":0,"key":"1Key3"}],"hasHoldNotes":false})");
+    bool saved = false;
+    Result<void> saveResult = Error{};
+    library.importStoreSheet(sheet, StoreSource{"sky-sheet-store", "id-new", ""},
+                             [&](Result<void> r) {
+                                 saveResult = r;
+                                 saved = true;
+                             });
+    REQUIRE(waitUntil([&] { return storeWriteStarted.load(); }));
+    // The delete arrives mid-write. It must let the save land first and
+    // then delete from the list that includes it, never race a candidate
+    // computed from the pre-save entries against the worker's snapshot.
+    const DeleteSummary summary = library.deleteSheet(0);
+    CHECK(summary.ok());
+    CHECK(saved);
+    CHECK(saveResult.ok());
+
+    REQUIRE(library.size() == 1);
+    CHECK(library.entry(0)->name() == "Store New");
+    const OrderedJson list =
+        OrderedJson::parse(readTextFile(dir.path() / "listSheet.json").value());
+    REQUIRE(list.size() == 1);
+    CHECK(list[0]["name"] == "Store New");
+    CHECK_FALSE(std::filesystem::exists(dir.path() / victimKey));
+    CHECK(std::filesystem::exists(dir.path() / library.entry(0)->payloadFile()));
+
+    // Exactly two writes, in order: the save, then the delete computed
+    // from the saved list. No later write carries the deleted song, so a
+    // crash at any point after the delete lands can't bring it back.
+    std::lock_guard lock(writesMutex);
+    REQUIRE(listWrites.size() == 2);
+    CHECK(listWrites[0].find("Store New") != std::string::npos);
+    CHECK(listWrites[1].find("Store New") != std::string::npos);
+    CHECK(listWrites[1].find(victimKey) == std::string::npos);
 }
 
 TEST_CASE("editor saves update the row and the payload") {

@@ -1,6 +1,7 @@
 #include "services/library/library_service.hpp"
 
 #include <QMetaObject>
+#include <QScopeGuard>
 
 #include <algorithm>
 #include <cstring>
@@ -95,8 +96,10 @@ void LibraryService::waitForBackgroundWork() {
 }
 
 void LibraryService::load() {
+    drainStoreCommit();
+    const auto resumeStoreCommits = qScopeGuard([this] { startNextStoreCommit(); });
+
     m_entries.clear();
-    ++m_entriesVersion;
     m_payloads.clear();
     (void)m_fileOps.ensureDir(m_dataDirectory);
     if (!m_fileOps.exists(m_listPath)) {
@@ -373,6 +376,9 @@ void LibraryService::importFiles(std::vector<std::filesystem::path> files) {
         QMetaObject::invokeMethod(
             this,
             [this, prepared = std::move(prepared)]() mutable {
+                drainStoreCommit();
+                const auto resumeStoreCommits = qScopeGuard([this] { startNextStoreCommit(); });
+
                 ImportSummary summary;
                 summary.total = static_cast<int>(prepared.size());
                 std::vector<SheetEntry> candidateEntries = m_entries;
@@ -391,7 +397,6 @@ void LibraryService::importFiles(std::vector<std::filesystem::path> files) {
                 if (staged > 0) {
                     if (auto saved = writeList(candidateEntries); saved) {
                         m_entries = std::move(candidateEntries);
-                        ++m_entriesVersion;
                         m_payloads.resize(m_entries.size());
                         summary.succeeded = staged;
                         emit changed();
@@ -466,7 +471,7 @@ void LibraryService::importStoreSheet(OrderedJson sheet, StoreSource source, Imp
 }
 
 void LibraryService::startNextStoreCommit() {
-    if (m_storeCommitActive || m_pendingStoreCommits.empty()) {
+    if (m_activeStoreCommit || m_pendingStoreCommits.empty()) {
         return;
     }
     PendingStoreCommit commit = std::move(m_pendingStoreCommits.front());
@@ -482,49 +487,73 @@ void LibraryService::startNextStoreCommit() {
         startNextStoreCommit();
         return;
     }
-    m_storeCommitActive = true;
     std::vector<SheetEntry> candidateEntries = m_entries;
     candidateEntries.emplace_back(prepared.row.value());
-    const std::uint64_t version = m_entriesVersion;
-    m_writePool->start(
-        [this, commit = std::move(commit), candidateEntries, createdFile, version]() mutable {
-            // listSheet.json is dumped and written through to disk here, on
-            // the single write worker, never on the UI thread.
-            Result<void> saved = writeList(candidateEntries);
-            QMetaObject::invokeMethod(
-                this,
-                [this, commit = std::move(commit), candidateEntries = std::move(candidateEntries),
-                 createdFile, version, saved = std::move(saved)]() mutable {
-                    m_storeCommitActive = false;
-                    if (saved && version != m_entriesVersion) {
-                        // Another edit landed while we wrote, so the snapshot
-                        // is stale. Requeue at the front and rewrite from the
-                        // current entries instead of resurrecting old state.
-                        m_pendingStoreCommits.push_front(std::move(commit));
-                        startNextStoreCommit();
-                        return;
-                    }
-                    if (!saved) {
-                        removeCreatedPayloads({createdFile});
-                        commit.prepared->reservation.reset();
-                        commit.done(saved.error());
-                        startNextStoreCommit();
-                        return;
-                    }
-                    m_entries = std::move(candidateEntries);
-                    ++m_entriesVersion;
-                    m_payloads.resize(m_entries.size());
-                    commit.prepared->reservation.reset();
-                    emit changed();
-                    commit.done(Result<void>());
-                    startNextStoreCommit();
-                },
-                Qt::QueuedConnection);
-        });
+
+    auto written = std::make_shared<std::promise<Result<void>>>();
+    m_activeStoreCommit = ActiveStoreCommit{std::move(commit), candidateEntries, createdFile,
+                                            written->get_future().share()};
+    m_writePool->start([this, candidateEntries = std::move(candidateEntries), written] {
+        // listSheet.json is dumped and written through to disk here, on
+        // the single write worker, never on the UI thread. No other list
+        // mutation can run meanwhile: synchronous paths drain this commit
+        // first, so the snapshot cannot go stale before it lands.
+        written->set_value(writeList(candidateEntries));
+        QMetaObject::invokeMethod(this, [this] { finishStoreCommit(true); }, Qt::QueuedConnection);
+    });
+}
+
+void LibraryService::finishStoreCommit(bool startNext) {
+    const bool ready =
+        m_activeStoreCommit &&
+        m_activeStoreCommit->result.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+    if (!ready) {
+        return;  // A queued callback for a commit a drain already applied.
+    }
+
+    // Take the commit out before any callback runs, so a listener that
+    // mutates the library again sees a clean queue.
+    ActiveStoreCommit active = std::move(*m_activeStoreCommit);
+    m_activeStoreCommit.reset();
+
+    const Result<void> saved = active.result.get();
+    if (!saved) {
+        removeCreatedPayloads({active.createdFile});
+        active.commit.prepared->reservation.reset();
+        active.commit.done(saved.error());
+    } else {
+        m_entries = std::move(active.candidateEntries);
+        m_payloads.resize(m_entries.size());
+        active.commit.prepared->reservation.reset();
+        emit changed();
+        active.commit.done(Result<void>());
+    }
+
+    if (startNext) {
+        startNextStoreCommit();
+    }
+}
+
+void LibraryService::drainStoreCommit() {
+    if (!m_activeStoreCommit) {
+        return;
+    }
+    // The write is already running on the worker; waiting here costs the
+    // caller at most that one write-through, which synchronous mutations
+    // were going to pay for their own write anyway. Pending saves stay
+    // queued until the caller finishes, then read the updated entries.
+    m_activeStoreCommit->result.wait();
+    finishStoreCommit(false);
 }
 
 DeleteSummary LibraryService::commitDelete(const std::vector<int> &targetIndices,
                                            std::vector<std::string> preFailedNames) {
+    // A Store save may be mid-write; let it land and apply first, then
+    // delete from the entries that include it. Pending saves resume
+    // afterwards and compute their candidates from the post-delete list.
+    drainStoreCommit();
+    const auto resumeStoreCommits = qScopeGuard([this] { startNextStoreCommit(); });
+
     DeleteSummary summary;
     summary.failedNames = std::move(preFailedNames);
 
@@ -572,7 +601,6 @@ DeleteSummary LibraryService::commitDelete(const std::vector<int> &targetIndices
     }
 
     m_entries = std::move(candidateEntries);
-    ++m_entriesVersion;
     m_payloads = std::move(candidatePayloads);
     summary.indexCommitted = true;
     summary.deletedKeys = targetKeys;
@@ -637,6 +665,9 @@ DeleteSummary LibraryService::deleteSheets(const std::set<std::string> &payloadF
 
 Result<void> LibraryService::updateEntryField(int index, const std::string &field,
                                               OrderedJson value) {
+    drainStoreCommit();
+    const auto resumeStoreCommits = qScopeGuard([this] { startNextStoreCommit(); });
+
     if (!entry(index)) {
         return Error{"SHEET_NOT_FOUND", trUtf8("Failed to save changes to the sheet"), {}};
     }
@@ -647,13 +678,15 @@ Result<void> LibraryService::updateEntryField(int index, const std::string &fiel
                      saved.error().details};
     }
     m_entries = std::move(candidateEntries);
-    ++m_entriesVersion;
     emit changed();
     return {};
 }
 
 Result<void> LibraryService::saveEditedNotes(int index, const SheetPayload &payload,
                                              bool hasHoldNotes) {
+    drainStoreCommit();
+    const auto resumeStoreCommits = qScopeGuard([this] { startNextStoreCommit(); });
+
     const SheetEntry *row = entry(index);
     if (!row) {
         return Error{"SHEET_NOT_FOUND", trUtf8("Failed to save changes to the music sheet"), {}};
@@ -698,7 +731,6 @@ Result<void> LibraryService::saveEditedNotes(int index, const SheetPayload &payl
     }
 
     m_entries = std::move(candidateEntries);
-    ++m_entriesVersion;
     invalidatePayload(index);
     reservation.reset();
 
@@ -843,6 +875,9 @@ void LibraryService::importLegacyRows(std::filesystem::path sourceData,
             this,
             [this, copied = std::move(copied), heldReservations = std::move(heldReservations),
              createdPayloads = std::move(createdPayloads), summary, done]() mutable {
+                drainStoreCommit();
+                const auto resumeStoreCommits = qScopeGuard([this] { startNextStoreCommit(); });
+
                 if (!copied.empty()) {
                     std::vector<SheetEntry> candidateEntries = m_entries;
                     for (OrderedJson &row : copied) {
@@ -850,7 +885,6 @@ void LibraryService::importLegacyRows(std::filesystem::path sourceData,
                     }
                     if (auto saved = writeList(candidateEntries); saved) {
                         m_entries = std::move(candidateEntries);
-                        ++m_entriesVersion;
                         m_payloads.resize(m_entries.size());
                         summary.imported = static_cast<int>(copied.size());
                         emit changed();

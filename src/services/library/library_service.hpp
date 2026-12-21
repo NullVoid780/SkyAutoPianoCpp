@@ -5,6 +5,7 @@
 #include <deque>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -177,8 +178,21 @@ private:
         ImportCallback done;
     };
 
+    // A Store commit whose list write is running on the write worker.
+    // Every other list mutation drains it before computing its own
+    // candidate, so listSheet.json has one writer and one order: no
+    // snapshot can reach disk after a newer edit has landed.
+    struct ActiveStoreCommit {
+        PendingStoreCommit commit;
+        std::vector<SheetEntry> candidateEntries;
+        std::string createdFile;
+        std::shared_future<Result<void>> result;
+    };
+
     Result<void> writeList(const std::vector<SheetEntry> &entries) const;
     void startNextStoreCommit();
+    void finishStoreCommit(bool startNext);
+    void drainStoreCommit();
     DeleteSummary commitDelete(const std::vector<int> &targetIndices,
                                std::vector<std::string> preFailedNames);
     void removeCreatedPayloads(const std::vector<std::string> &payloadFiles) const;
@@ -199,8 +213,7 @@ private:
     std::unique_ptr<QThreadPool> m_writePool;
     mutable std::mutex m_writeMutex;
     std::deque<PendingStoreCommit> m_pendingStoreCommits;
-    bool m_storeCommitActive = false;
-    std::uint64_t m_entriesVersion = 0;
+    std::optional<ActiveStoreCommit> m_activeStoreCommit;
 };
 
 }  // namespace sky

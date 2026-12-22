@@ -21,7 +21,7 @@ namespace {
 
 // As compact as it can honestly get, mirroring the main window footer:
 // header, seek, a times row with long-press centred on it, transport with
-// the loop button on its left, and one shared speed/delay row. Rows are
+// the loop button on its left, and one shared delay/speed row. Rows are
 // 34 + 18 + 24 + 36 + 38 with 7 px above, 9 px below and 2 px gaps, so
 // the whole card is 320 x 172 instead of the old 352 x 236.
 constexpr int kCardWidth = 320;
@@ -49,8 +49,8 @@ constexpr qreal kLoopWidth = 88.0;
 constexpr qreal kSettingsTop = 125.0;
 constexpr qreal kSettingsHeight = 38.0;
 constexpr qreal kSettingsLabelHeight = 16.0;
-constexpr qreal kSpeedColumnWidth = 172.0;
 constexpr qreal kDelayColumnWidth = 112.0;
+constexpr qreal kSpeedColumnWidth = 172.0;
 constexpr qreal kResetSize = 24.0;
 
 // The same range and step the main window's speed field uses, so the
@@ -223,22 +223,26 @@ QRectF MiniPlayerExpandedView::longPressRect(const QRectF &contentRect) const {
             contentRect.width() - 2.0 * kPadding, kTimeHeight};
 }
 
-QRectF MiniPlayerExpandedView::resetSpeedRect(const QRectF &contentRect) const {
-    return {contentRect.left() + kPadding + kSpeedColumnWidth - kResetSize,
-            contentRect.top() + kSettingsTop - 2.0, kResetSize, kResetSize};
+QRectF MiniPlayerExpandedView::delayRect(const QRectF &contentRect) const {
+    // Next delay and speed share the last row instead of taking one row
+    // each: delay on the left, speed on the right, captions above both
+    // sliders. Each column keeps the width its control needs, so the
+    // swap costs no card size at all.
+    return {contentRect.left() + kPadding, contentRect.top() + kSettingsTop + kSettingsLabelHeight,
+            kDelayColumnWidth, kSettingsHeight - kSettingsLabelHeight};
 }
 
 QRectF MiniPlayerExpandedView::speedRect(const QRectF &contentRect) const {
-    return {contentRect.left() + kPadding, contentRect.top() + kSettingsTop + kSettingsLabelHeight,
-            kSpeedColumnWidth, kSettingsHeight - kSettingsLabelHeight};
+    return {contentRect.right() - kPadding - kSpeedColumnWidth,
+            contentRect.top() + kSettingsTop + kSettingsLabelHeight, kSpeedColumnWidth,
+            kSettingsHeight - kSettingsLabelHeight};
 }
 
-QRectF MiniPlayerExpandedView::delayRect(const QRectF &contentRect) const {
-    // Shares the speed row instead of adding a row of its own: speed on
-    // the left, next delay on the right, captions above both sliders.
-    return {contentRect.right() - kPadding - kDelayColumnWidth,
-            contentRect.top() + kSettingsTop + kSettingsLabelHeight, kDelayColumnWidth,
-            kSettingsHeight - kSettingsLabelHeight};
+QRectF MiniPlayerExpandedView::resetSpeedRect(const QRectF &contentRect) const {
+    // The reset stays in the speed column's top-right corner, beside
+    // the value it restores.
+    return {contentRect.right() - kPadding - kResetSize, contentRect.top() + kSettingsTop - 2.0,
+            kResetSize, kResetSize};
 }
 
 MiniPlayerExpandedView::Control MiniPlayerExpandedView::controlAt(const QPointF &point,
@@ -544,20 +548,21 @@ void MiniPlayerExpandedView::paint(QPainter &painter, const QRectF &contentRect,
     painter.drawText(QRectF(loop.left() + 17.0, loop.top(), loop.width() - 17.0, loop.height()),
                      Qt::AlignLeft | Qt::AlignVCenter, loopLabel(m_state.loopMode));
 
-    // Speed and next delay share the last row, captions above their
+    // Next delay and speed share the last row, captions above their
     // sliders, so adding delay costs no height at all. Both values are
     // always painted, including while dragging, so neither is something
     // the user has to guess from a handle position. The delay caption
     // reuses the main window's exact string.
+    const QRectF speed = speedRect(contentRect);
     const QRectF reset = resetSpeedRect(contentRect);
     painter.setFont(FontLoader::font(11, QFont::DemiBold));
     painter.setPen(theme.fontColor);
-    painter.drawText(QRectF(contentRect.left() + kPadding, contentRect.top() + kSettingsTop,
+    painter.drawText(QRectF(speed.left(), contentRect.top() + kSettingsTop,
                             kSpeedColumnWidth - kResetSize, kSettingsLabelHeight),
                      Qt::AlignLeft | Qt::AlignVCenter,
                      tr("Speed") + QStringLiteral("  ") +
                          tr("%1x").arg(displayedSpeed(), 0, 'f', 2));
-    paintSlider(painter, speedRect(contentRect), miniPlayerSpeedFraction(displayedSpeed()), theme);
+    paintSlider(painter, speed, miniPlayerSpeedFraction(displayedSpeed()), theme);
 
     const bool atDefaultSpeed = std::abs(displayedSpeed() - 1.0) < 0.001;
     paintIconButton(painter, reset, QStringLiteral("arrow-counterclockwise"), 13,

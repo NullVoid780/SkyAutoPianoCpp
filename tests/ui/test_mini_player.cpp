@@ -262,6 +262,29 @@ TEST_CASE("card seek and speed math clamp to their real ranges") {
     CHECK(miniPlayerDelayFraction(99) == 1.0);
 }
 
+TEST_CASE("next delay sits left of speed in the expanded card") {
+    MiniPlayerExpandedView view;
+    const QRectF card(0, 0, 320, 172);
+
+    // The left slider is next delay: its centre is half of 0 to 5 s.
+    CHECK(view.mousePress(QPointF(68, 152), card));
+    const auto delay = view.mouseRelease(QPointF(68, 152), card);
+    CHECK(delay.kind == MiniPlayerExpandedView::Action::Kind::DelayCommitted);
+    CHECK(delay.seconds == 3);
+
+    // The right slider is speed, and its reset stays in that column's
+    // top-right corner.
+    CHECK(view.mousePress(QPointF(222, 152), card));
+    const auto speed = view.mouseRelease(QPointF(222, 152), card);
+    CHECK(speed.kind == MiniPlayerExpandedView::Action::Kind::SpeedCommitted);
+    CHECK(speed.speed == Catch::Approx(2.6));
+
+    CHECK(view.mousePress(QPointF(296, 135), card));
+    const auto reset = view.mouseRelease(QPointF(296, 135), card);
+    CHECK(reset.kind == MiniPlayerExpandedView::Action::Kind::SpeedCommitted);
+    CHECK(reset.speed == Catch::Approx(1.0));
+}
+
 TEST_CASE("the loop mode cycle is one shared order") {
     CHECK(nextLoopMode(LoopMode::Off) == LoopMode::All);
     CHECK(nextLoopMode(LoopMode::All) == LoopMode::One);

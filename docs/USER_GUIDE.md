@@ -76,9 +76,13 @@ Choose in **Settings → General → Playback Mode**:
 Once you pick a song and the main window is minimized or hidden, a small pill stays above your
 other windows in the bottom-left corner of the screen. Opening the main window again puts the pill away.
 It shows the song's name and author next to the auto-piano badge, and the pill's bottom
-border fills as the song plays. Point at it to reveal previous, play or pause, next, the playlist and hide. The playlist button
+border fills as the song plays. Point at it to reveal previous, play or pause, next, the playlist, expand and hide. The playlist button
 opens the list that's playing directly above the pill, with the current song highlighted; click
-any song in it to play that one instead. That list is the one you picked the song from, so
+any song in it to play that one instead. The expand button grows the pill itself into a bigger player, toward whichever side of the
+screen it sits on, with a seek bar you can click or drag, previous, play or pause and next, the
+loop mode beside previous, play and next, the long-press mode switch centred between the seek bar and those controls, and next-delay and speed sliders with their current values and a speed reset button. Seeking while a song plays restarts it at the new position after the usual delay.
+Dragging the expanded player shrinks it back to the pill while you move it, and it expands
+again when you let go. That list is the one you picked the song from, so
 switching tabs or searching afterwards doesn't change the queue or what next and previous play;
 picking a song from another list starts a new queue.
 Clicking it doesn't take keyboard focus away from Sky, and you can drag it wherever you like. Double-click the pill itself, away from its buttons, to bring the main window back. Turn

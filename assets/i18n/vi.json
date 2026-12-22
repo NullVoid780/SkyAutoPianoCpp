@@ -854,5 +854,9 @@
   "Hide mini player": "Ẩn trình phát thu nhỏ",
   "Now playing": "Đang phát",
   "Show playlist": "Hiện danh sách phát",
-  "Hide playlist": "Ẩn danh sách phát"
+  "Hide playlist": "Ẩn danh sách phát",
+  "Expand mini player": "Mở rộng trình phát nhỏ",
+  "Collapse mini player": "Thu gọn trình phát nhỏ",
+  "%1x": "%1x",
+  "Reset speed": "Đặt lại tốc độ"
 }

@@ -71,15 +71,15 @@ TEST_CASE("the mini player progress is a straight line on the bottom edge") {
 }
 
 TEST_CASE("the mini player cover slot and text share one derived margin") {
-    // The real collapsed body: a 178 x 46 window with a 1 px inset.
-    const QRectF pill(1, 1, 176, 44);
+    // The real collapsed body: a 168 x 42 window with a 1 px inset.
+    const QRectF pill(1, 1, 166, 40);
     const QRectF slot = miniPlayerCoverRect(pill);
     CHECK(slot.left() - pill.left() == Catch::Approx(6.0));
     CHECK(slot.top() - pill.top() == Catch::Approx(6.0));
     CHECK(pill.bottom() - slot.bottom() == Catch::Approx(6.0));
     // The title and author sit exactly that same margin past the icon.
     CHECK(miniPlayerTextLeft(pill) - slot.right() == Catch::Approx(6.0));
-    CHECK(miniPlayerTextLeft(pill) == Catch::Approx(45.0));
+    CHECK(miniPlayerTextLeft(pill) == Catch::Approx(41.0));
 
     // The equality comes from the body geometry, not a copied constant, so
     // a different height keeps the left, top, bottom and text gaps equal.
@@ -110,28 +110,28 @@ TEST_CASE("the mini player only stands in while the main window is away") {
 
 TEST_CASE("the playlist panel opens above the pill and only flips when it must") {
     const QRect available(0, 0, 1920, 1040);
-    const QSize panel(352, 382);
+    const QSize panel(320, 344);
     // Default bottom-left pill: panel sits directly above it, left edges
     // aligned, one 8 px gap between them.
-    const QRect pill(16, 978, 352, 46);
+    const QRect pill(16, 978, 320, 42);
     const QRect above = miniPlayerQueuePanelRect(pill, panel, available);
-    CHECK(above == QRect(16, 978 - 8 - 382, 352, 382));
+    CHECK(above == QRect(16, 978 - 8 - 344, 320, 344));
     CHECK(pill.top() - (above.bottom() + 1) == 8);
 
     // A pill dragged to the top has genuinely no room above, so the panel
     // flips below it instead of leaving the screen.
-    const QRect topPill(16, 0, 352, 46);
-    CHECK(miniPlayerQueuePanelRect(topPill, panel, available).top() == 46 + 8);
+    const QRect topPill(16, 0, 320, 42);
+    CHECK(miniPlayerQueuePanelRect(topPill, panel, available).top() == 42 + 8);
 
     // Dragged to the right edge, the panel clamps fully on screen while
     // still opening upward.
-    const QRect right = miniPlayerQueuePanelRect(QRect(1700, 978, 352, 46), panel, available);
+    const QRect right = miniPlayerQueuePanelRect(QRect(1700, 978, 320, 42), panel, available);
     CHECK(right.right() == available.right());
     CHECK(right.bottom() < 978);
 
     // Height grows with the list and caps at eight rows.
-    CHECK(miniPlayerQueuePanelHeight(1) == 40 + 42 + 6);
-    CHECK(miniPlayerQueuePanelHeight(8) == 382);
+    CHECK(miniPlayerQueuePanelHeight(1) == 36 + 38 + 4);
+    CHECK(miniPlayerQueuePanelHeight(8) == 344);
     CHECK(miniPlayerQueuePanelHeight(200) == miniPlayerQueuePanelHeight(8));
 }
 
@@ -174,11 +174,11 @@ TEST_CASE("only the pill body double-clicks back to the main window") {
 TEST_CASE("the pill expands toward its own side of the screen") {
     const QRect available(0, 0, 1920, 1040);
     const QSize expanded = miniPlayerCardSize();
-    CHECK(expanded == QSize(352, 236));
+    CHECK(expanded == QSize(320, 172));
 
     // Left half: the left edge and bottom edge stay put, so the window
     // grows rightward and upward from the pill.
-    const QRect leftPill(16, 978, 178, 46);
+    const QRect leftPill(16, 978, 168, 42);
     CHECK(miniPlayerAnchorSide(leftPill, available) == MiniPlayerAnchorSide::Left);
     const QRect leftExpanded =
         miniPlayerExpandedRect(leftPill, expanded, available, MiniPlayerAnchorSide::Left);
@@ -189,7 +189,7 @@ TEST_CASE("the pill expands toward its own side of the screen") {
 
     // Right half: the right edge and bottom edge stay put, so the window
     // grows leftward and upward instead of leaving the screen.
-    const QRect rightPill(1726, 978, 178, 46);
+    const QRect rightPill(1736, 978, 168, 42);
     CHECK(miniPlayerAnchorSide(rightPill, available) == MiniPlayerAnchorSide::Right);
     const QRect rightExpanded =
         miniPlayerExpandedRect(rightPill, expanded, available, MiniPlayerAnchorSide::Right);
@@ -200,7 +200,7 @@ TEST_CASE("the pill expands toward its own side of the screen") {
 
     // Clamping wins over anchoring at the screen edges, and the morph
     // interpolation travels between the two geometries.
-    const QRect clamped = miniPlayerExpandedRect(QRect(1900, 20, 178, 46), expanded, available,
+    const QRect clamped = miniPlayerExpandedRect(QRect(1900, 20, 168, 42), expanded, available,
                                                  MiniPlayerAnchorSide::Right);
     CHECK(clamped.right() == available.right());
     CHECK(clamped.top() == available.top());
@@ -251,6 +251,15 @@ TEST_CASE("card seek and speed math clamp to their real ranges") {
     CHECK(miniPlayerSpeedFromFraction(miniPlayerSpeedFraction(1.0)) == Catch::Approx(1.0));
     CHECK(miniPlayerSpeedFromFraction(miniPlayerSpeedFraction(2.3)) == Catch::Approx(2.3));
     CHECK(miniPlayerSpeedFraction(99.0) == 1.0);
+
+    // Next delay keeps the main window's whole seconds, 0 to 5.
+    CHECK(miniPlayerDelayFromFraction(0.0) == 0);
+    CHECK(miniPlayerDelayFromFraction(0.5) == 3);
+    CHECK(miniPlayerDelayFromFraction(1.0) == 5);
+    CHECK(miniPlayerDelayFromFraction(-1.0) == 0);
+    CHECK(miniPlayerDelayFraction(0) == 0.0);
+    CHECK(miniPlayerDelayFraction(5) == 1.0);
+    CHECK(miniPlayerDelayFraction(99) == 1.0);
 }
 
 TEST_CASE("the loop mode cycle is one shared order") {

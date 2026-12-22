@@ -36,64 +36,62 @@ namespace {
 // Every dimension of the pill lives here so the whole widget scales as one
 // piece. The third live test asked for smaller and roomier at once, so the
 // interior padding went up while the pill shrank: text space gave way, the
-// margins and the 28 px hit targets didn't.
-constexpr int kCollapsedWidth = 178;
-// Hover width and expanded-card width are the same 352 px, so expanding
+// margins and the hit targets didn't.
+constexpr int kCollapsedWidth = 168;
+// Hover width and expanded-card width are the same 320 px, so expanding
 // the pill is a vertical morph in place rather than a second, wider
-// popup. Six 28 px controls with 6 px gaps leave honest room for text.
-constexpr int kExpandedWidth = 352;
-constexpr int kHeight = 46;
+// popup. Six 26 px controls with 4 px gaps still leave room for text.
+constexpr int kExpandedWidth = 320;
+constexpr int kHeight = 42;
 // No drop shadow behind the pill, so the translucent window only needs
 // this hair of room to keep the border stroke from clipping.
 constexpr qreal kInset = 1.0;
-constexpr qreal kCoverSize = 32.0;
-// The auto-piano mark is wider than the old music note, so it gets a
-// little more of the 32 px circle; the circle and its margins don't move.
-constexpr int kCoverGlyph = 18;
-constexpr qreal kTextRightPadding = 14.0;
-constexpr qreal kTextControlGap = 12.0;
-constexpr qreal kTitleTop = 4.0;
-constexpr qreal kTitleHeight = 18.0;
-constexpr qreal kAuthorTop = 23.0;
-constexpr qreal kAuthorHeight = 15.0;
+constexpr qreal kCoverSize = 28.0;
+constexpr int kCoverGlyph = 15;
+constexpr qreal kTextRightPadding = 12.0;
+constexpr qreal kTextControlGap = 10.0;
+constexpr qreal kTitleTop = 3.0;
+constexpr qreal kTitleHeight = 17.0;
+constexpr qreal kAuthorTop = 20.0;
+constexpr qreal kAuthorHeight = 14.0;
 constexpr int kTitleFontSize = 12;
 constexpr int kAuthorFontSize = 10;
-constexpr qreal kControlSize = 28.0;
-constexpr qreal kControlGap = 6.0;
-constexpr qreal kControlRightPadding = 12.0;
-constexpr qreal kControlRadius = 8.0;
-constexpr int kSkipGlyph = 15;
-constexpr int kPlayGlyph = 17;
-constexpr int kHideGlyph = 11;
+constexpr qreal kControlSize = 26.0;
+constexpr qreal kControlGap = 4.0;
+constexpr qreal kControlRightPadding = 10.0;
+constexpr qreal kControlRadius = 7.0;
+constexpr int kSkipGlyph = 13;
+constexpr int kPlayGlyph = 15;
+constexpr int kHideGlyph = 10;
 constexpr qreal kBorderWidth = 2.5;
 // Extra inset past each corner tangent point, so the progress stroke's
 // round caps stay inside the silhouette where the pill starts curving up.
 constexpr qreal kProgressEndInset = 2.0;
 constexpr int kScreenMargin = 16;
-constexpr int kQueueGlyph = 15;
-constexpr int kExpandGlyph = 18;
+constexpr int kQueueGlyph = 13;
+constexpr int kExpandGlyph = 15;
 // The playlist panel matches the expanded pill's width, so the two read as
 // one attached piece when it opens upward.
 constexpr int kPanelGap = 8;
-constexpr int kPanelHeader = 40;
-constexpr int kPanelRowHeight = 42;
+constexpr int kPanelHeader = 36;
+constexpr int kPanelRowHeight = 38;
 constexpr int kPanelMaxRows = 8;
-constexpr int kPanelBottomPadding = 6;
+constexpr int kPanelBottomPadding = 4;
 constexpr int kPanelRowInset = 6;
 constexpr int kPanelTextInset = 14;
-constexpr qreal kPanelRadius = 16.0;
+constexpr qreal kPanelRadius = 14.0;
 // The playing song keeps the same fill and text as every other row, with
 // no border around it. The menu's own indicator bar marks it, and its
 // text steps a few pixels to the right of the other rows:
-// NavTab paints a 3 px capsule, 18 px tall at rest, 4 px from the left
-// edge and centred vertically, and panel rows share the menu's 42 px
-// height, so the bar carries over at exactly the same size.
+// NavTab paints a 3 px capsule at rest, 4 px from the left edge and
+// centred vertically; panel rows are a touch shorter than the menu's,
+// so the bar is 16 px here.
 // NavTab nudges content only on hover (6 px, fading out as the tab
 // activates), so there's no selection offset to match. Four pixels is
 // enough for the playing row to step forward without looking misaligned.
 constexpr qreal kPlayingTextShift = 4.0;
 constexpr qreal kPlayingBarWidth = 3.0;
-constexpr qreal kPlayingBarHeight = 18.0;
+constexpr qreal kPlayingBarHeight = 16.0;
 constexpr qreal kPlayingBarInset = 4.0;
 // Rows reserve room for the indicator whether or not they carry it, the
 // way NavTab keeps its content at 14 px on every item. Only the playing
@@ -529,7 +527,7 @@ void MiniPlayerQueuePanel::paintEvent(QPaintEvent *) {
     painter.setBrush(Qt::NoBrush);
     painter.drawPath(roundedPath(body.adjusted(0.5, 0.5, -0.5, -0.5), kPanelRadius - 0.5));
 
-    const QFont headingFont = FontLoader::font(13, QFont::DemiBold);
+    const QFont headingFont = FontLoader::font(12, QFont::DemiBold);
     const QFont titleFont = FontLoader::font(kTitleFontSize, QFont::Normal);
     const QFont authorFont = FontLoader::font(kAuthorFontSize, QFont::Normal);
     painter.setFont(headingFont);
@@ -579,13 +577,13 @@ void MiniPlayerQueuePanel::paintEvent(QPaintEvent *) {
         const QFont &font = titleFont;
         painter.setFont(font);
         painter.setPen(theme.fontColor);
-        painter.drawText(QRectF(left, row.top() + 3, textWidth, 20),
+        painter.drawText(QRectF(left, row.top() + 2, textWidth, 18),
                          Qt::AlignLeft | Qt::AlignVCenter,
                          QFontMetricsF(font).elidedText(song.title, Qt::ElideRight, textWidth));
         painter.setFont(authorFont);
         painter.setPen(withAlpha(theme.fontColor, 0.68));
         painter.drawText(
-            QRectF(left, row.top() + 22, textWidth, 16), Qt::AlignLeft | Qt::AlignVCenter,
+            QRectF(left, row.top() + 20, textWidth, 15), Qt::AlignLeft | Qt::AlignVCenter,
             QFontMetricsF(authorFont).elidedText(song.author, Qt::ElideRight, textWidth));
     }
     painter.restore();
@@ -815,7 +813,7 @@ void MiniPlayerWindow::layoutLongPressSwitch() {
     const int switchWidth = std::min<int>(static_cast<int>(row.width()), hint.width());
     const int switchHeight = hint.height();
     m_longPressSwitch->setGeometry(
-        QRect(QPoint(static_cast<int>(row.left()),
+        QRect(QPoint(static_cast<int>(row.center().x() - switchWidth / 2.0),
                      static_cast<int>(row.center().y() - switchHeight / 2.0)),
               QSize(switchWidth, switchHeight)));
     m_longPressSwitch->raise();
@@ -995,6 +993,8 @@ MiniPlayerCardState MiniPlayerWindow::cardState() const {
     state.loopMode = m_player.loopMode();
     state.longPressMode = m_config.panel().longPressMode;
     state.speed = ConfigService::safeSpeed(m_config.panel());
+    const double delay = m_config.panel().delayNext;
+    state.delaySeconds = static_cast<int>(std::clamp(std::isfinite(delay) ? delay : 1.0, 0.0, 5.0));
     return state;
 }
 
@@ -1090,6 +1090,13 @@ void MiniPlayerWindow::handleExpandedAction(const MiniPlayerExpandedView::Action
     case Kind::SpeedCommitted: {
         OrderedJson partial = OrderedJson::object();
         partial["speed"] = jsonNumber(action.speed);
+        m_config.updatePanel(partial);
+        break;
+    }
+    case Kind::DelayCommitted: {
+        // Same key and whole-second value the main window footer writes.
+        OrderedJson partial = OrderedJson::object();
+        partial["delayNext"] = action.seconds;
         m_config.updatePanel(partial);
         break;
     }
@@ -1432,7 +1439,7 @@ void MiniPlayerWindow::paintEvent(QPaintEvent *) {
     preparePainter(painter);
 
     const QRectF body = pillRect();
-    const qreal radius = 23.0 + (18.0 - 23.0) * m_cardProgress;
+    const qreal radius = 21.0 + (16.0 - 21.0) * m_cardProgress;
     painter.fillPath(roundedPath(body, radius), withAlpha(theme.popoverFill, 0.97));
     painter.setPen(QPen(theme.popoverBorder, 1.0));
     painter.setBrush(Qt::NoBrush);

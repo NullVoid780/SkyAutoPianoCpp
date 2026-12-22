@@ -19,40 +19,39 @@ namespace sky {
 
 namespace {
 
-// Compact like the reference player: one 352 px column, tight rows, and
-// no empty transport band. The rows are header 42, seek 24, times 14,
-// transport 42, loop/long-press 32 and speed 34, with 10 px at the top,
-// 12 px at the bottom and only small gaps between them.
-constexpr int kCardWidth = 352;
-constexpr int kCardHeight = 236;
-constexpr qreal kPadding = 14.0;
+// As compact as it can honestly get, mirroring the main window footer:
+// header, seek, a times row with long-press centred on it, transport with
+// the loop button on its left, and one shared speed/delay row. Rows are
+// 34 + 18 + 24 + 36 + 38 with 7 px above, 9 px below and 2 px gaps, so
+// the whole card is 320 x 172 instead of the old 352 x 236.
+constexpr int kCardWidth = 320;
+constexpr int kCardHeight = 172;
+constexpr qreal kPadding = 12.0;
 
-constexpr qreal kHeaderTop = 10.0;
-constexpr qreal kHeaderHeight = 42.0;
-constexpr qreal kBadgeSize = 38.0;
-constexpr qreal kBadgeGlyph = 21.0;
-constexpr qreal kHeaderButtonSize = 30.0;
+constexpr qreal kHeaderTop = 7.0;
+constexpr qreal kHeaderHeight = 34.0;
+constexpr qreal kBadgeSize = 30.0;
+constexpr qreal kBadgeGlyph = 16.0;
+constexpr qreal kHeaderButtonSize = 26.0;
 
-constexpr qreal kSeekTop = 58.0;
-constexpr qreal kSeekHitHeight = 24.0;
-constexpr qreal kTimeTop = 82.0;
-constexpr qreal kTimeHeight = 14.0;
+constexpr qreal kSeekTop = 43.0;
+constexpr qreal kSeekHitHeight = 18.0;
+constexpr qreal kTimeTop = 61.0;
+constexpr qreal kTimeHeight = 24.0;
 
-constexpr qreal kTransportTop = 100.0;
-constexpr qreal kSkipSize = 36.0;
-constexpr qreal kPlaySize = 42.0;
-constexpr qreal kTransportGap = 12.0;
+constexpr qreal kTransportTop = 87.0;
+constexpr qreal kTransportHeight = 36.0;
+constexpr qreal kSkipSize = 32.0;
+constexpr qreal kPlaySize = 36.0;
+constexpr qreal kTransportGap = 7.0;
+constexpr qreal kLoopWidth = 88.0;
 
-constexpr qreal kOptionsTop = 148.0;
-constexpr qreal kOptionsHeight = 32.0;
-constexpr qreal kLoopWidth = 124.0;
-constexpr qreal kOptionsGap = 8.0;
-
-constexpr qreal kSpeedTop = 186.0;
-constexpr qreal kSpeedHeight = 34.0;
-constexpr qreal kSpeedLabelWidth = 42.0;
-constexpr qreal kSpeedValueWidth = 52.0;
-constexpr qreal kResetSize = 30.0;
+constexpr qreal kSettingsTop = 125.0;
+constexpr qreal kSettingsHeight = 38.0;
+constexpr qreal kSettingsLabelHeight = 16.0;
+constexpr qreal kSpeedColumnWidth = 172.0;
+constexpr qreal kDelayColumnWidth = 112.0;
+constexpr qreal kResetSize = 24.0;
 
 // The same range and step the main window's speed field uses, so the
 // slider and the field always agree on what a value means.
@@ -89,28 +88,28 @@ QString loopIcon(LoopMode mode) {
 void paintSlider(QPainter &painter, const QRectF &hitRect, qreal fraction, const Theme &theme) {
     const qreal clamped = std::clamp(fraction, 0.0, 1.0);
     const qreal centerY = hitRect.center().y();
-    const QRectF track(hitRect.left(), centerY - 2.0, hitRect.width(), 4.0);
+    const QRectF track(hitRect.left(), centerY - 1.75, hitRect.width(), 3.5);
     const QRectF played(track.left(), track.top(), track.width() * clamped, track.height());
 
-    painter.fillPath(roundedPath(track, 2.0), withAlpha(theme.fontColor, 0.16));
+    painter.fillPath(roundedPath(track, 1.75), withAlpha(theme.fontColor, 0.16));
     if (played.width() > 0.0) {
-        painter.fillPath(roundedPath(played, 2.0), theme.hoverColor);
+        painter.fillPath(roundedPath(played, 1.75), theme.hoverColor);
     }
 
     const QPointF handle(track.left() + track.width() * clamped, centerY);
     painter.setPen(QPen(withAlpha(theme.fontColor, 0.18), 1.0));
     painter.setBrush(theme.popoverFill);
-    painter.drawEllipse(handle, 6.5, 6.5);
+    painter.drawEllipse(handle, 5.5, 5.5);
     painter.setPen(Qt::NoPen);
     painter.setBrush(theme.hoverColor);
-    painter.drawEllipse(handle, 2.75, 2.75);
+    painter.drawEllipse(handle, 2.25, 2.25);
 }
 
 void paintIconButton(QPainter &painter, const QRectF &rect, const QString &icon, int glyph,
                      const QColor &ink, bool hovered, bool pressed, const Theme &theme,
                      qreal devicePixelRatio) {
     if (hovered || pressed) {
-        painter.fillPath(roundedPath(rect, 8.0),
+        painter.fillPath(roundedPath(rect, 7.0),
                          withAlpha(theme.hoverColor, pressed ? 0.26 : 0.14));
     }
 
@@ -152,6 +151,16 @@ qreal miniPlayerSpeedFraction(double speed) {
     return (clamped - kMinSpeed) / (kMaxSpeed - kMinSpeed);
 }
 
+// The main window's delay slider is whole seconds from 0 to 5, writing
+// panel.delayNext. The card keeps exactly that range and step.
+int miniPlayerDelayFromFraction(qreal fraction) {
+    return static_cast<int>(std::lround(std::clamp(fraction, 0.0, 1.0) * 5.0));
+}
+
+qreal miniPlayerDelayFraction(int seconds) {
+    return std::clamp(seconds, 0, 5) / 5.0;
+}
+
 void MiniPlayerExpandedView::setState(MiniPlayerCardState state) {
     m_state = std::move(state);
 }
@@ -169,9 +178,11 @@ QRectF MiniPlayerExpandedView::collapseRect(const QRectF &contentRect) const {
 }
 
 QRectF MiniPlayerExpandedView::queueRect(const QRectF &contentRect) const {
-    const QRectF collapse = collapseRect(contentRect);
-    return {collapse.left() - 4.0 - kHeaderButtonSize, collapse.top(), kHeaderButtonSize,
-            kHeaderButtonSize};
+    // On the transport line's right end, balancing the loop button on
+    // the left so previous/play/next stay centred as a cluster.
+    return {contentRect.right() - kPadding - kSkipSize,
+            contentRect.top() + kTransportTop + (kTransportHeight - kSkipSize) / 2.0, kSkipSize,
+            kSkipSize};
 }
 
 QRectF MiniPlayerExpandedView::seekRect(const QRectF &contentRect) const {
@@ -181,14 +192,14 @@ QRectF MiniPlayerExpandedView::seekRect(const QRectF &contentRect) const {
 
 QRectF MiniPlayerExpandedView::transportRect(Control control, const QRectF &contentRect) const {
     const qreal centerX = contentRect.center().x();
-    const qreal centerY = contentRect.top() + kTransportTop + kPlaySize / 2.0;
+    const qreal centerY = contentRect.top() + kTransportTop + kTransportHeight / 2.0;
 
     switch (control) {
     case Control::Previous:
         return {centerX - kPlaySize / 2.0 - kTransportGap - kSkipSize, centerY - kSkipSize / 2.0,
                 kSkipSize, kSkipSize};
     case Control::Play:
-        return {centerX - kPlaySize / 2.0, contentRect.top() + kTransportTop, kPlaySize, kPlaySize};
+        return {centerX - kPlaySize / 2.0, centerY - kPlaySize / 2.0, kPlaySize, kPlaySize};
     case Control::Next:
         return {centerX + kPlaySize / 2.0 + kTransportGap, centerY - kSkipSize / 2.0, kSkipSize,
                 kSkipSize};
@@ -198,27 +209,36 @@ QRectF MiniPlayerExpandedView::transportRect(Control control, const QRectF &cont
 }
 
 QRectF MiniPlayerExpandedView::loopRect(const QRectF &contentRect) const {
-    return {contentRect.left() + kPadding, contentRect.top() + kOptionsTop, kLoopWidth,
-            kOptionsHeight};
+    // Same line as previous/play/next, on the left, like Lâm asked and
+    // like the main window footer keeps it at the left of the player.
+    return {contentRect.left() + kPadding, contentRect.top() + kTransportTop, kLoopWidth,
+            kTransportHeight};
 }
 
 QRectF MiniPlayerExpandedView::longPressRect(const QRectF &contentRect) const {
-    const QRectF loop = loopRect(contentRect);
-    const qreal left = loop.right() + kOptionsGap;
-    return {left, contentRect.top() + kOptionsTop, contentRect.right() - kPadding - left,
-            kOptionsHeight};
+    // Centred on the times row between the progress bar and the
+    // transport controls, exactly where the main window puts it. The
+    // owner centres the real InlineSwitch inside this row.
+    return {contentRect.left() + kPadding, contentRect.top() + kTimeTop,
+            contentRect.width() - 2.0 * kPadding, kTimeHeight};
 }
 
 QRectF MiniPlayerExpandedView::resetSpeedRect(const QRectF &contentRect) const {
-    return {contentRect.right() - kPadding - kResetSize,
-            contentRect.top() + kSpeedTop + (kSpeedHeight - kResetSize) / 2.0, kResetSize,
-            kResetSize};
+    return {contentRect.left() + kPadding + kSpeedColumnWidth - kResetSize,
+            contentRect.top() + kSettingsTop - 2.0, kResetSize, kResetSize};
 }
 
 QRectF MiniPlayerExpandedView::speedRect(const QRectF &contentRect) const {
-    const qreal left = contentRect.left() + kPadding + kSpeedLabelWidth;
-    const qreal right = resetSpeedRect(contentRect).left() - 4.0 - kSpeedValueWidth;
-    return {left, contentRect.top() + kSpeedTop, right - left, kSpeedHeight};
+    return {contentRect.left() + kPadding, contentRect.top() + kSettingsTop + kSettingsLabelHeight,
+            kSpeedColumnWidth, kSettingsHeight - kSettingsLabelHeight};
+}
+
+QRectF MiniPlayerExpandedView::delayRect(const QRectF &contentRect) const {
+    // Shares the speed row instead of adding a row of its own: speed on
+    // the left, next delay on the right, captions above both sliders.
+    return {contentRect.right() - kPadding - kDelayColumnWidth,
+            contentRect.top() + kSettingsTop + kSettingsLabelHeight, kDelayColumnWidth,
+            kSettingsHeight - kSettingsLabelHeight};
 }
 
 MiniPlayerExpandedView::Control MiniPlayerExpandedView::controlAt(const QPointF &point,
@@ -254,6 +274,10 @@ double MiniPlayerExpandedView::displayedSpeed() const {
     return m_drag == Drag::Speed ? m_dragSpeed : m_state.speed;
 }
 
+int MiniPlayerExpandedView::displayedDelay() const {
+    return m_drag == Drag::Delay ? m_dragDelay : m_state.delaySeconds;
+}
+
 void MiniPlayerExpandedView::updateSeekDrag(const QPointF &point, const QRectF &contentRect) {
     const QRectF track = seekRect(contentRect);
     const qreal fraction = miniPlayerSeekFraction(point.x(), track.left(), track.width());
@@ -264,6 +288,12 @@ void MiniPlayerExpandedView::updateSpeedDrag(const QPointF &point, const QRectF 
     const QRectF track = speedRect(contentRect);
     const qreal fraction = miniPlayerSeekFraction(point.x(), track.left(), track.width());
     m_dragSpeed = miniPlayerSpeedFromFraction(fraction);
+}
+
+void MiniPlayerExpandedView::updateDelayDrag(const QPointF &point, const QRectF &contentRect) {
+    const QRectF track = delayRect(contentRect);
+    const qreal fraction = miniPlayerSeekFraction(point.x(), track.left(), track.width());
+    m_dragDelay = miniPlayerDelayFromFraction(fraction);
 }
 
 bool MiniPlayerExpandedView::mousePress(const QPointF &point, const QRectF &contentRect) {
@@ -277,6 +307,11 @@ bool MiniPlayerExpandedView::mousePress(const QPointF &point, const QRectF &cont
     if (speedRect(contentRect).contains(point)) {
         m_drag = Drag::Speed;
         updateSpeedDrag(point, contentRect);
+        return true;
+    }
+    if (delayRect(contentRect).contains(point)) {
+        m_drag = Drag::Delay;
+        updateDelayDrag(point, contentRect);
         return true;
     }
 
@@ -296,6 +331,10 @@ void MiniPlayerExpandedView::mouseMove(const QPointF &point, const QRectF &conte
         updateSpeedDrag(point, contentRect);
         return;
     }
+    if (m_drag == Drag::Delay) {
+        updateDelayDrag(point, contentRect);
+        return;
+    }
     m_hovered = controlAt(point, contentRect);
 }
 
@@ -310,6 +349,11 @@ MiniPlayerExpandedView::Action MiniPlayerExpandedView::mouseRelease(const QPoint
         updateSpeedDrag(point, contentRect);
         m_drag = Drag::None;
         return {Action::Kind::SpeedCommitted, 0, m_dragSpeed};
+    }
+    if (m_drag == Drag::Delay) {
+        updateDelayDrag(point, contentRect);
+        m_drag = Drag::None;
+        return {Action::Kind::DelayCommitted, m_dragDelay, 1.0};
     }
 
     const Control pressed = m_pressed;
@@ -350,9 +394,8 @@ void MiniPlayerExpandedView::paint(QPainter &painter, const QRectF &contentRect,
     painter.setClipRect(contentRect);
 
     // Header: the same auto-piano badge as the pill, title and author,
-    // then playlist and collapse. Arrows use the theme foreground at a
-    // readable size; the old expand slot was empty because chevron-up.svg
-    // did not exist at all.
+    // then collapse. The playlist button moved down to the transport
+    // line, so the title gets the width it used to take.
     const QRectF badge(contentRect.left() + kPadding,
                        contentRect.top() + kHeaderTop + (kHeaderHeight - kBadgeSize) / 2.0,
                        kBadgeSize, kBadgeSize);
@@ -371,26 +414,23 @@ void MiniPlayerExpandedView::paint(QPainter &painter, const QRectF &contentRect,
     painter.setBrush(Qt::NoBrush);
     painter.drawPath(roundedPath(badge.adjusted(0.5, 0.5, -0.5, -0.5), kBadgeSize / 2.0 - 0.5));
 
-    const qreal textLeft = badge.right() + 10.0;
-    const qreal textWidth = queueRect(contentRect).left() - 8.0 - textLeft;
-    const QFont titleFont = FontLoader::font(14, QFont::DemiBold);
-    const QFont authorFont = FontLoader::font(11, QFont::Normal);
+    const qreal textLeft = badge.right() + 8.0;
+    const qreal textWidth = collapseRect(contentRect).left() - 6.0 - textLeft;
+    const QFont titleFont = FontLoader::font(13, QFont::DemiBold);
+    const QFont authorFont = FontLoader::font(10, QFont::Normal);
     painter.setFont(titleFont);
     painter.setPen(theme.fontColor);
-    painter.drawText(QRectF(textLeft, contentRect.top() + kHeaderTop + 1.0, textWidth, 22.0),
+    painter.drawText(QRectF(textLeft, contentRect.top() + kHeaderTop, textWidth, 19.0),
                      Qt::AlignLeft | Qt::AlignVCenter,
                      QFontMetricsF(titleFont).elidedText(m_state.title, Qt::ElideRight, textWidth));
     painter.setFont(authorFont);
     painter.setPen(withAlpha(theme.fontColor, 0.68));
     painter.drawText(
-        QRectF(textLeft, contentRect.top() + kHeaderTop + 23.0, textWidth, 17.0),
+        QRectF(textLeft, contentRect.top() + kHeaderTop + 18.0, textWidth, 15.0),
         Qt::AlignLeft | Qt::AlignVCenter,
         QFontMetricsF(authorFont).elidedText(m_state.author, Qt::ElideRight, textWidth));
 
-    paintIconButton(painter, queueRect(contentRect), QStringLiteral("music-note-list"), 17,
-                    theme.fontColor, m_hovered == Control::Queue, m_pressed == Control::Queue,
-                    theme, devicePixelRatio);
-    paintIconButton(painter, collapseRect(contentRect), QStringLiteral("chevron-down"), 18,
+    paintIconButton(painter, collapseRect(contentRect), QStringLiteral("chevron-down"), 15,
                     theme.fontColor, m_hovered == Control::Collapse, m_pressed == Control::Collapse,
                     theme, devicePixelRatio);
 
@@ -405,10 +445,10 @@ void MiniPlayerExpandedView::paint(QPainter &painter, const QRectF &contentRect,
     painter.setFont(timeFont);
     painter.setPen(withAlpha(theme.fontColor, 0.68));
     painter.drawText(
-        QRectF(contentRect.left() + kPadding, contentRect.top() + kTimeTop, 80.0, kTimeHeight),
+        QRectF(contentRect.left() + kPadding, contentRect.top() + kTimeTop, 40.0, kTimeHeight),
         Qt::AlignLeft | Qt::AlignVCenter, toQString(formatClock(position)));
-    painter.drawText(QRectF(contentRect.right() - kPadding - 80.0, contentRect.top() + kTimeTop,
-                            80.0, kTimeHeight),
+    painter.drawText(QRectF(contentRect.right() - kPadding - 40.0, contentRect.top() + kTimeTop,
+                            40.0, kTimeHeight),
                      Qt::AlignRight | Qt::AlignVCenter,
                      toQString(formatClock(m_state.totalSeconds)));
 
@@ -420,10 +460,10 @@ void MiniPlayerExpandedView::paint(QPainter &painter, const QRectF &contentRect,
         bool enabled;
         int glyph;
     } transport[] = {
-        {Control::Previous, QStringLiteral("skip-start-fill"), m_state.localTarget, 18},
+        {Control::Previous, QStringLiteral("skip-start-fill"), m_state.localTarget, 15},
         {Control::Play,
-         m_state.playing ? QStringLiteral("pause-fill") : QStringLiteral("play-fill"), true, 21},
-        {Control::Next, QStringLiteral("skip-end-fill"), m_state.localTarget, 18},
+         m_state.playing ? QStringLiteral("pause-fill") : QStringLiteral("play-fill"), true, 18},
+        {Control::Next, QStringLiteral("skip-end-fill"), m_state.localTarget, 15},
     };
     for (const auto &item : transport) {
         const QRectF rect = transportRect(item.control, contentRect);
@@ -458,11 +498,14 @@ void MiniPlayerExpandedView::paint(QPainter &painter, const QRectF &contentRect,
             IconCache::pixmap(item.icon, item.glyph, ink, devicePixelRatio));
     }
 
-    // Loop on the left, long-press on the right, both sitting directly on
-    // the card surface with no chip background behind them, the same way
-    // they sit in the main window footer. Long-press is the main window's
-    // real InlineSwitch widget, positioned by the owner over this row, so
-    // its track, label and On/Off colors already match by construction.
+    paintIconButton(painter, queueRect(contentRect), QStringLiteral("music-note-list"), 14,
+                    theme.fontColor, m_hovered == Control::Queue, m_pressed == Control::Queue,
+                    theme, devicePixelRatio);
+
+    // Loop on the left of the transport line, sitting directly on
+    // the card surface with no chip background behind it, the same way
+    // it sits in the main window footer. Long-press is the main window's
+    // real InlineSwitch widget, centred by the owner on the times row.
     const QRectF loop = loopRect(contentRect);
 
     // The loop ink mirrors LoopButton in the main window state by state:
@@ -494,36 +537,54 @@ void MiniPlayerExpandedView::paint(QPainter &painter, const QRectF &contentRect,
         break;
     }
     painter.drawPixmap(
-        QPointF(loop.left() + 12.0, loop.center().y() - 8.0),
-        IconCache::pixmap(loopIcon(m_state.loopMode), 16, loopInk, devicePixelRatio));
-    painter.setFont(FontLoader::font(11, QFont::DemiBold));
+        QPointF(loop.left() + 1.0, loop.center().y() - 6.0),
+        IconCache::pixmap(loopIcon(m_state.loopMode), 12, loopInk, devicePixelRatio));
+    painter.setFont(FontLoader::font(10, QFont::DemiBold));
     painter.setPen(loopInk);
-    painter.drawText(QRectF(loop.left() + 34.0, loop.top(), loop.width() - 40.0, loop.height()),
+    painter.drawText(QRectF(loop.left() + 17.0, loop.top(), loop.width() - 17.0, loop.height()),
                      Qt::AlignLeft | Qt::AlignVCenter, loopLabel(m_state.loopMode));
 
-    // Speed: label, slider, the live value, and a reset button. The value
-    // is always painted, including while dragging, so the current speed
-    // is never something the user has to guess from the handle position.
+    // Speed and next delay share the last row, captions above their
+    // sliders, so adding delay costs no height at all. Both values are
+    // always painted, including while dragging, so neither is something
+    // the user has to guess from a handle position. The delay caption
+    // reuses the main window's exact string.
+    const QRectF reset = resetSpeedRect(contentRect);
     painter.setFont(FontLoader::font(11, QFont::DemiBold));
     painter.setPen(theme.fontColor);
-    painter.drawText(QRectF(contentRect.left() + kPadding, contentRect.top() + kSpeedTop,
-                            kSpeedLabelWidth, kSpeedHeight),
-                     Qt::AlignLeft | Qt::AlignVCenter, tr("Speed"));
+    painter.drawText(QRectF(contentRect.left() + kPadding, contentRect.top() + kSettingsTop,
+                            kSpeedColumnWidth - kResetSize, kSettingsLabelHeight),
+                     Qt::AlignLeft | Qt::AlignVCenter,
+                     tr("Speed") + QStringLiteral("  ") +
+                         tr("%1x").arg(displayedSpeed(), 0, 'f', 2));
     paintSlider(painter, speedRect(contentRect), miniPlayerSpeedFraction(displayedSpeed()), theme);
 
-    const QRectF reset = resetSpeedRect(contentRect);
-    const QRectF valueRect(reset.left() - 4.0 - kSpeedValueWidth, contentRect.top() + kSpeedTop,
-                           kSpeedValueWidth, kSpeedHeight);
-    painter.setFont(FontLoader::font(12, QFont::DemiBold));
-    painter.setPen(theme.fontColor);
-    painter.drawText(valueRect, Qt::AlignRight | Qt::AlignVCenter,
-                     tr("%1x").arg(displayedSpeed(), 0, 'f', 2));
-
     const bool atDefaultSpeed = std::abs(displayedSpeed() - 1.0) < 0.001;
-    paintIconButton(painter, reset, QStringLiteral("arrow-counterclockwise"), 16,
+    paintIconButton(painter, reset, QStringLiteral("arrow-counterclockwise"), 13,
                     atDefaultSpeed ? withAlpha(theme.fontColor, 0.32) : theme.fontColor,
                     m_hovered == Control::ResetSpeed, m_pressed == Control::ResetSpeed, theme,
                     devicePixelRatio);
+
+    const QRectF delay = delayRect(contentRect);
+    painter.setFont(FontLoader::font(10, QFont::DemiBold));
+    painter.setPen(theme.fontColor);
+
+    // The caption elides before the value does: in a long translation
+    // the seconds are the part the user must still be able to read.
+    const QStringList delayParts = tr("Delay next: %1s").split(QStringLiteral("%1"));
+    const QString delayValue =
+        QString::number(displayedDelay()) + (delayParts.size() > 1 ? delayParts[1] : QString());
+    const qreal delayValueWidth = QFontMetricsF(painter.font()).horizontalAdvance(delayValue) + 2.0;
+    painter.drawText(
+        QRectF(delay.left(), contentRect.top() + kSettingsTop, delay.width() - delayValueWidth,
+               kSettingsLabelHeight),
+        Qt::AlignLeft | Qt::AlignVCenter,
+        QFontMetricsF(painter.font())
+            .elidedText(delayParts.first(), Qt::ElideRight, delay.width() - delayValueWidth));
+    painter.drawText(QRectF(delay.right() - delayValueWidth, contentRect.top() + kSettingsTop,
+                            delayValueWidth, kSettingsLabelHeight),
+                     Qt::AlignRight | Qt::AlignVCenter, delayValue);
+    paintSlider(painter, delay, miniPlayerDelayFraction(displayedDelay()), theme);
 
     painter.restore();
 }

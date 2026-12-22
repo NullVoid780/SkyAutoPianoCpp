@@ -80,8 +80,7 @@ border fills as the song plays. Point at it to reveal previous, play or pause, n
 opens the list that's playing directly above the pill, with the current song highlighted; click
 any song in it to play that one instead. The expand button grows the pill itself into a bigger player, toward whichever side of the
 screen it sits on, with a seek bar you can click or drag, previous, play or pause and next, the
-loop mode, the long-press mode switch and a speed slider with its current value and a reset
-button. Seeking while a song plays restarts it at the new position after the usual delay.
+loop mode beside previous, play and next, the long-press mode switch centred between the seek bar and those controls, and speed and next-delay sliders with their current values and a speed reset button. Seeking while a song plays restarts it at the new position after the usual delay.
 Dragging the expanded player shrinks it back to the pill while you move it, and it expands
 again when you let go. That list is the one you picked the song from, so
 switching tabs or searching afterwards doesn't change the queue or what next and previous play;

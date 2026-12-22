@@ -11,7 +11,6 @@ class QPainter;
 
 namespace sky {
 
-
 // Everything the expanded pill renders, copied from the real player and
 // config state each time it changes. The expanded view owns none of it:
 // loop mode, speed and long-press all live where the main window keeps
@@ -26,6 +25,7 @@ struct MiniPlayerCardState {
     LoopMode loopMode = LoopMode::Off;
     bool longPressMode = false;
     double speed = 1.0;
+    int delaySeconds = 1;
 };
 
 QSize miniPlayerCardSize();
@@ -36,6 +36,8 @@ qreal miniPlayerSeekFraction(qreal x, qreal trackLeft, qreal trackWidth);
 int miniPlayerSeekSeconds(qreal fraction, int totalSeconds);
 double miniPlayerSpeedFromFraction(qreal fraction);
 qreal miniPlayerSpeedFraction(double speed);
+int miniPlayerDelayFromFraction(qreal fraction);
+qreal miniPlayerDelayFraction(int seconds);
 
 // The expanded content of the pill itself. This is deliberately not a
 // second window: MiniPlayerWindow morphs its own geometry and asks this
@@ -67,6 +69,7 @@ public:
             CycleLoop,
             Seek,
             SpeedCommitted,
+            DelayCommitted,
         };
 
         Kind kind = Kind::None;
@@ -90,7 +93,7 @@ public:
     QRectF longPressRect(const QRectF &contentRect) const;
 
 private:
-    enum class Drag { None, Seek, Speed };
+    enum class Drag { None, Seek, Speed, Delay };
 
     QRectF collapseRect(const QRectF &contentRect) const;
     QRectF queueRect(const QRectF &contentRect) const;
@@ -99,11 +102,14 @@ private:
     QRectF loopRect(const QRectF &contentRect) const;
     QRectF speedRect(const QRectF &contentRect) const;
     QRectF resetSpeedRect(const QRectF &contentRect) const;
+    QRectF delayRect(const QRectF &contentRect) const;
     Control controlAt(const QPointF &point, const QRectF &contentRect) const;
     int displayedPosition() const;
     double displayedSpeed() const;
+    int displayedDelay() const;
     void updateSeekDrag(const QPointF &point, const QRectF &contentRect);
     void updateSpeedDrag(const QPointF &point, const QRectF &contentRect);
+    void updateDelayDrag(const QPointF &point, const QRectF &contentRect);
 
     MiniPlayerCardState m_state;
     Control m_hovered = Control::None;
@@ -111,6 +117,7 @@ private:
     Drag m_drag = Drag::None;
     int m_scrubSeconds = 0;
     double m_dragSpeed = 1.0;
+    int m_dragDelay = 1;
 };
 
 }  // namespace sky

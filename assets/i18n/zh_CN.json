@@ -854,5 +854,9 @@
   "Hide mini player": "隐藏迷你播放器",
   "Now playing": "正在播放",
   "Show playlist": "显示播放列表",
-  "Hide playlist": "隐藏播放列表"
+  "Hide playlist": "隐藏播放列表",
+  "Expand mini player": "展开迷你播放器",
+  "Collapse mini player": "收起迷你播放器",
+  "%1x": "%1x",
+  "Reset speed": "重置速度"
 }

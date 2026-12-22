@@ -8,6 +8,7 @@
 #include <QWidget>
 
 #include "ui/controllers/player_controller.hpp"
+#include "ui/main_window/mini_player_card.hpp"
 
 class QEnterEvent;
 class QMouseEvent;
@@ -19,7 +20,7 @@ class QVariantAnimation;
 namespace sky {
 
 class ConfigService;
-class HorizontalExpand;
+class InlineSwitch;
 
 QPoint miniPlayerDefaultPosition(const QRect &available, const QSize &size);
 QPoint miniPlayerClampedPosition(QPoint wanted, const QSize &size,
@@ -41,6 +42,27 @@ qreal miniPlayerTextLeft(const QRectF &pill);
 // stand-in for the main window, so an open main window always wins.
 enum class MainWindowPresence { Open, Minimized, Hidden };
 bool miniPlayerShouldShow(bool enabled, bool songSelected, MainWindowPresence mainWindow);
+
+// Expansion is anchored to the side of the screen the pill is on. A pill
+// in the left half keeps its left edge and grows rightward; a pill in the
+// right half keeps its right edge and grows leftward. The bottom edge is
+// the vertical anchor either way, so the pill grows upward.
+enum class MiniPlayerAnchorSide { Left, Right };
+MiniPlayerAnchorSide miniPlayerAnchorSide(const QRect &pill, const QRect &available);
+QRect miniPlayerExpandedRect(const QRect &pill, const QSize &expanded, const QRect &available,
+                             MiniPlayerAnchorSide side);
+QRect miniPlayerMorphRect(const QRect &from, const QRect &to, qreal progress);
+
+// Dragging always shrinks the pill to its resting size. Whether it grows
+// back on release depends only on how it looked when the drag started,
+// and only once the pointer has passed the drag threshold.
+struct MiniPlayerDragOutcome {
+    bool shrink = false;
+    bool reexpandAfterDrag = false;
+    bool hoverAfterDrag = false;
+};
+MiniPlayerDragOutcome miniPlayerDragOutcome(bool expanded, bool hoverExpanded,
+                                            bool passedThreshold);
 
 // The playlist panel opens upward from the pill with a small gap, aligned
 // to its left edge. It only flips below the pill when the available screen
@@ -108,8 +130,8 @@ private:
 // The mapping is a free function so a test can lock it: the playlist
 // button once shipped with its click case setting only the tooltip, which
 // no geometry test could ever catch.
-enum class MiniPlayerControl { None, Previous, Play, Next, Queue, Hide };
-enum class MiniPlayerAction { None, Previous, TogglePlay, Next, ToggleQueue, Hide };
+enum class MiniPlayerControl { None, Previous, Play, Next, Queue, Expand, Hide };
+enum class MiniPlayerAction { None, Previous, TogglePlay, Next, ToggleQueue, ToggleCard, Hide };
 MiniPlayerAction miniPlayerControlAction(MiniPlayerControl control, bool localTarget);
 // A double-click restores the main window only from the pill body. Landing
 // on a control means the user was working that control, not asking for the app.
@@ -150,23 +172,55 @@ private:
     void persistPosition();
     void updateToolTip();
     QRect availableForPill() const;
+    QRectF expandedContentRect() const;
+    QRect collapsedRect() const;
+    QRect hoverRect() const;
+    void setAnchorFromGeometry();
+    void applyMorph(qreal progress);
+    void animateMorph(const QRect &to, qreal hoverProgress, qreal cardProgress, int durationMs);
+    void setHoverExpanded(bool expanded);
     void toggleQueuePanel();
     void closeQueuePanel(bool animated = true);
+    void toggleCard();
+    void closeCard(bool animated = true);
+    void refreshCard();
+    MiniPlayerCardState cardState() const;
     void scheduleHoverCheck();
+    void handleExpandedAction(const MiniPlayerExpandedView::Action &action);
+    void layoutLongPressSwitch();
 
     PlayerController &m_player;
     ConfigService &m_config;
-    HorizontalExpand *m_expand;
+    QVariantAnimation *m_morphAnimation;
     QVariantAnimation *m_progressAnimation;
     MiniPlayerQueuePanel *m_panel;
+    MiniPlayerExpandedView m_expandedView;
+    InlineSwitch *m_longPressSwitch;
     QTimer *m_hoverTimer;
     qreal m_progress = 0.0;
+    qreal m_hoverProgress = 0.0;
+    qreal m_cardProgress = 0.0;
+    qreal m_morphFromHover = 0.0;
+    qreal m_morphToHover = 0.0;
+    qreal m_morphFromCard = 0.0;
+    qreal m_morphToCard = 0.0;
+    QRect m_morphFrom;
+    QRect m_morphTo;
+    MiniPlayerAnchorSide m_anchorSide = MiniPlayerAnchorSide::Left;
+    int m_anchorLeft = 0;
+    int m_anchorRight = 0;
+    int m_anchorBottom = 0;
     Control m_hovered = Control::None;
     Control m_pressed = Control::None;
     QPoint m_dragOffset;
     QPoint m_pressGlobal;
+    QPoint m_dragPillTopLeft;
     bool m_dragging = false;
     bool m_maybeDrag = false;
+    bool m_cardOpen = false;
+    bool m_expandedPressed = false;
+    bool m_reexpandAfterDrag = false;
+    bool m_hoverAfterDrag = false;
     bool m_placed = false;
     MainWindowPresence m_mainWindow = MainWindowPresence::Hidden;
 };

@@ -110,22 +110,22 @@ TEST_CASE("the mini player only stands in while the main window is away") {
 
 TEST_CASE("the playlist panel opens above the pill and only flips when it must") {
     const QRect available(0, 0, 1920, 1040);
-    const QSize panel(336, 382);
+    const QSize panel(352, 382);
     // Default bottom-left pill: panel sits directly above it, left edges
     // aligned, one 8 px gap between them.
-    const QRect pill(16, 978, 336, 46);
+    const QRect pill(16, 978, 352, 46);
     const QRect above = miniPlayerQueuePanelRect(pill, panel, available);
-    CHECK(above == QRect(16, 978 - 8 - 382, 336, 382));
+    CHECK(above == QRect(16, 978 - 8 - 382, 352, 382));
     CHECK(pill.top() - (above.bottom() + 1) == 8);
 
     // A pill dragged to the top has genuinely no room above, so the panel
     // flips below it instead of leaving the screen.
-    const QRect topPill(16, 0, 336, 46);
+    const QRect topPill(16, 0, 352, 46);
     CHECK(miniPlayerQueuePanelRect(topPill, panel, available).top() == 46 + 8);
 
     // Dragged to the right edge, the panel clamps fully on screen while
     // still opening upward.
-    const QRect right = miniPlayerQueuePanelRect(QRect(1700, 978, 336, 46), panel, available);
+    const QRect right = miniPlayerQueuePanelRect(QRect(1700, 978, 352, 46), panel, available);
     CHECK(right.right() == available.right());
     CHECK(right.bottom() < 978);
 
@@ -139,23 +139,21 @@ TEST_CASE("every mini player control click maps to its real action") {
     // The playlist button shipped once with a click case that only set the
     // tooltip, so the panel never opened. Lock the whole mapping, not just
     // that one button.
-    CHECK(miniPlayerControlAction(MiniPlayerControl::Queue, true) ==
-          MiniPlayerAction::ToggleQueue);
+    CHECK(miniPlayerControlAction(MiniPlayerControl::Queue, true) == MiniPlayerAction::ToggleQueue);
     CHECK(miniPlayerControlAction(MiniPlayerControl::Queue, false) ==
           MiniPlayerAction::ToggleQueue);
-    CHECK(miniPlayerControlAction(MiniPlayerControl::Play, true) ==
-          MiniPlayerAction::TogglePlay);
-    CHECK(miniPlayerControlAction(MiniPlayerControl::Play, false) ==
-          MiniPlayerAction::TogglePlay);
+    CHECK(miniPlayerControlAction(MiniPlayerControl::Play, true) == MiniPlayerAction::TogglePlay);
+    CHECK(miniPlayerControlAction(MiniPlayerControl::Play, false) == MiniPlayerAction::TogglePlay);
+    CHECK(miniPlayerControlAction(MiniPlayerControl::Expand, true) == MiniPlayerAction::ToggleCard);
+    CHECK(miniPlayerControlAction(MiniPlayerControl::Expand, false) ==
+          MiniPlayerAction::ToggleCard);
     CHECK(miniPlayerControlAction(MiniPlayerControl::Hide, true) == MiniPlayerAction::Hide);
     CHECK(miniPlayerControlAction(MiniPlayerControl::None, true) == MiniPlayerAction::None);
 
     // Previous and next need a local list; direct Store playback has none.
-    CHECK(miniPlayerControlAction(MiniPlayerControl::Previous, true) ==
-          MiniPlayerAction::Previous);
+    CHECK(miniPlayerControlAction(MiniPlayerControl::Previous, true) == MiniPlayerAction::Previous);
     CHECK(miniPlayerControlAction(MiniPlayerControl::Next, true) == MiniPlayerAction::Next);
-    CHECK(miniPlayerControlAction(MiniPlayerControl::Previous, false) ==
-          MiniPlayerAction::None);
+    CHECK(miniPlayerControlAction(MiniPlayerControl::Previous, false) == MiniPlayerAction::None);
     CHECK(miniPlayerControlAction(MiniPlayerControl::Next, false) == MiniPlayerAction::None);
 }
 
@@ -166,9 +164,98 @@ TEST_CASE("only the pill body double-clicks back to the main window") {
     // the user. The playlist panel is its own window with no double-click
     // handler at all, so song rows can't restore either.
     CHECK(miniPlayerDoubleClickRestores(MiniPlayerControl::None));
-    for (const auto control : {MiniPlayerControl::Previous, MiniPlayerControl::Play,
-                               MiniPlayerControl::Next, MiniPlayerControl::Queue,
-                               MiniPlayerControl::Hide}) {
+    for (const auto control :
+         {MiniPlayerControl::Previous, MiniPlayerControl::Play, MiniPlayerControl::Next,
+          MiniPlayerControl::Queue, MiniPlayerControl::Expand, MiniPlayerControl::Hide}) {
         CHECK(!miniPlayerDoubleClickRestores(control));
     }
+}
+
+TEST_CASE("the pill expands toward its own side of the screen") {
+    const QRect available(0, 0, 1920, 1040);
+    const QSize expanded = miniPlayerCardSize();
+    CHECK(expanded == QSize(352, 236));
+
+    // Left half: the left edge and bottom edge stay put, so the window
+    // grows rightward and upward from the pill.
+    const QRect leftPill(16, 978, 178, 46);
+    CHECK(miniPlayerAnchorSide(leftPill, available) == MiniPlayerAnchorSide::Left);
+    const QRect leftExpanded =
+        miniPlayerExpandedRect(leftPill, expanded, available, MiniPlayerAnchorSide::Left);
+    CHECK(leftExpanded.left() == leftPill.left());
+    CHECK(leftExpanded.bottom() == leftPill.bottom());
+    CHECK(leftExpanded.right() > leftPill.right());
+    CHECK(leftExpanded.top() < leftPill.top());
+
+    // Right half: the right edge and bottom edge stay put, so the window
+    // grows leftward and upward instead of leaving the screen.
+    const QRect rightPill(1726, 978, 178, 46);
+    CHECK(miniPlayerAnchorSide(rightPill, available) == MiniPlayerAnchorSide::Right);
+    const QRect rightExpanded =
+        miniPlayerExpandedRect(rightPill, expanded, available, MiniPlayerAnchorSide::Right);
+    CHECK(rightExpanded.right() == rightPill.right());
+    CHECK(rightExpanded.bottom() == rightPill.bottom());
+    CHECK(rightExpanded.left() < rightPill.left());
+    CHECK(rightExpanded.top() < rightPill.top());
+
+    // Clamping wins over anchoring at the screen edges, and the morph
+    // interpolation travels between the two geometries.
+    const QRect clamped = miniPlayerExpandedRect(QRect(1900, 20, 178, 46), expanded, available,
+                                                 MiniPlayerAnchorSide::Right);
+    CHECK(clamped.right() == available.right());
+    CHECK(clamped.top() == available.top());
+    CHECK(miniPlayerMorphRect(leftPill, leftExpanded, 0.0) == leftPill);
+    CHECK(miniPlayerMorphRect(leftPill, leftExpanded, 1.0) == leftExpanded);
+    CHECK(miniPlayerMorphRect(leftPill, leftExpanded, 0.5).height() > leftPill.height());
+    CHECK(miniPlayerMorphRect(leftPill, leftExpanded, 0.5).height() < leftExpanded.height());
+}
+
+TEST_CASE("dragging shrinks the pill and only re-expands what was expanded") {
+    // A click that never passes the threshold changes nothing.
+    CHECK(!miniPlayerDragOutcome(true, true, false).shrink);
+    CHECK(!miniPlayerDragOutcome(true, true, false).reexpandAfterDrag);
+
+    // Expanded before the drag: shrink while moving, expand on release.
+    const auto expanded = miniPlayerDragOutcome(true, true, true);
+    CHECK(expanded.shrink);
+    CHECK(expanded.reexpandAfterDrag);
+    CHECK(!expanded.hoverAfterDrag);
+
+    // Hover row before the drag: shrink while moving, hover on release.
+    const auto hover = miniPlayerDragOutcome(false, true, true);
+    CHECK(hover.shrink);
+    CHECK(!hover.reexpandAfterDrag);
+    CHECK(hover.hoverAfterDrag);
+
+    // Collapsed before the drag: stays collapsed after it.
+    const auto collapsed = miniPlayerDragOutcome(false, false, true);
+    CHECK(collapsed.shrink);
+    CHECK(!collapsed.reexpandAfterDrag);
+    CHECK(!collapsed.hoverAfterDrag);
+}
+
+TEST_CASE("card seek and speed math clamp to their real ranges") {
+    // Pointer position to fraction and back, clamped at both ends.
+    CHECK(miniPlayerSeekFraction(18, 18, 336) == 0.0);
+    CHECK(miniPlayerSeekFraction(186, 18, 336) == Catch::Approx(0.5));
+    CHECK(miniPlayerSeekFraction(999, 18, 336) == 1.0);
+    CHECK(miniPlayerSeekFraction(-50, 18, 336) == 0.0);
+    CHECK(miniPlayerSeekSeconds(0.5, 180) == 90);
+    CHECK(miniPlayerSeekSeconds(2.0, 180) == 180);
+    CHECK(miniPlayerSeekSeconds(0.5, 0) == 0);
+
+    // Speed keeps the main window's 0.1 to 5.0 range in 0.1 steps, and
+    // the fraction round-trips through the slider position.
+    CHECK(miniPlayerSpeedFromFraction(0.0) == Catch::Approx(0.1));
+    CHECK(miniPlayerSpeedFromFraction(1.0) == Catch::Approx(5.0));
+    CHECK(miniPlayerSpeedFromFraction(miniPlayerSpeedFraction(1.0)) == Catch::Approx(1.0));
+    CHECK(miniPlayerSpeedFromFraction(miniPlayerSpeedFraction(2.3)) == Catch::Approx(2.3));
+    CHECK(miniPlayerSpeedFraction(99.0) == 1.0);
+}
+
+TEST_CASE("the loop mode cycle is one shared order") {
+    CHECK(nextLoopMode(LoopMode::Off) == LoopMode::All);
+    CHECK(nextLoopMode(LoopMode::All) == LoopMode::One);
+    CHECK(nextLoopMode(LoopMode::One) == LoopMode::Shuffle);
+    CHECK(nextLoopMode(LoopMode::Shuffle) == LoopMode::Off);
 }

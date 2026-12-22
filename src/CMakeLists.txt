@@ -224,6 +224,7 @@ add_library(sky_ui_main STATIC
     ui/main_window/loop_control.cpp
     ui/main_window/main_window.cpp
     ui/main_window/mini_player.cpp
+    ui/main_window/mini_player_card.cpp
     ui/main_window/nav_drawer.cpp
     ui/main_window/nav_tab.cpp
     ui/main_window/nav_toggle.cpp

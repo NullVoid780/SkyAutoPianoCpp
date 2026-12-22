@@ -854,5 +854,9 @@
   "Hide mini player": "Ocultar minirreproductor",
   "Now playing": "Reproduciendo ahora",
   "Show playlist": "Mostrar la lista de reproducción",
-  "Hide playlist": "Ocultar la lista de reproducción"
+  "Hide playlist": "Ocultar la lista de reproducción",
+  "Expand mini player": "Expandir el minirreproductor",
+  "Collapse mini player": "Contraer el minirreproductor",
+  "%1x": "%1x",
+  "Reset speed": "Restablecer velocidad"
 }

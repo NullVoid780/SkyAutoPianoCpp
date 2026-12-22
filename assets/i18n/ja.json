@@ -854,5 +854,9 @@
   "Hide mini player": "ミニプレーヤーを隠す",
   "Now playing": "再生中",
   "Show playlist": "プレイリストを表示",
-  "Hide playlist": "プレイリストを隠す"
+  "Hide playlist": "プレイリストを隠す",
+  "Expand mini player": "ミニプレーヤーを展開",
+  "Collapse mini player": "ミニプレーヤーを折りたたむ",
+  "%1x": "%1x",
+  "Reset speed": "速度をリセット"
 }

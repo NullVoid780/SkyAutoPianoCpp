@@ -357,14 +357,30 @@ void PlayerController::advanceRandom() {
 }
 
 void PlayerController::seek(int seconds) {
-    setPosition(std::clamp(seconds, 0, m_target.totalSeconds));
+    const int wanted = std::clamp(seconds, 0, m_target.totalSeconds);
+    if (!m_playing) {
+        // The main window's slider only ever seeks while paused, and the
+        // next play simply starts from the new position.
+        setPosition(wanted);
+        return;
+    }
+
+    // Seeking mid-song restarts playback at the new position after the
+    // usual loop delay, the same restart next and previous already use.
+    // The stop is manual, so onStopped must not advance the queue, and
+    // the held notes around the new start are handled by the same
+    // filtered request togglePlay builds, long-press included.
+    m_manualStop = true;
+    m_loopTimer->stop();
+    setPlaying(false);
+    m_playback.stop();
+    setPosition(wanted);
+    m_manualStop = false;
+    m_loopTimer->start(static_cast<int>(loopDelaySeconds() * 1000));
 }
 
 void PlayerController::cycleLoopMode() {
-    m_loopMode = m_loopMode == LoopMode::Off   ? LoopMode::All
-                 : m_loopMode == LoopMode::All ? LoopMode::One
-                 : m_loopMode == LoopMode::One ? LoopMode::Shuffle
-                                               : LoopMode::Off;
+    m_loopMode = nextLoopMode(m_loopMode);
     emit loopModeChanged(m_loopMode);
 }
 

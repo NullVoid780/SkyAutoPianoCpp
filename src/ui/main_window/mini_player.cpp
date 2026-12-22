@@ -16,17 +16,18 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/json.hpp"
 #include "core/string_utils.hpp"
 #include "core/translator.hpp"
 #include "platform/window_attributes.hpp"
 #include "services/settings/config_service.hpp"
-#include "ui/animation/horizontal_expand.hpp"
 #include "ui/controllers/player_controller.hpp"
 #include "ui/core/easing.hpp"
 #include "ui/render/font_loader.hpp"
 #include "ui/render/icon_cache.hpp"
 #include "ui/render/paint_utils.hpp"
 #include "ui/theme_manager.hpp"
+#include "ui/widgets/inline_switch.hpp"
 
 namespace sky {
 
@@ -37,9 +38,10 @@ namespace {
 // interior padding went up while the pill shrank: text space gave way, the
 // margins and the 28 px hit targets didn't.
 constexpr int kCollapsedWidth = 178;
-// 300 + one 28 px playlist button and its 8 px gap. The text keeps the
-// width it had; the pill grows honestly instead of crushing margins.
-constexpr int kExpandedWidth = 336;
+// Hover width and expanded-card width are the same 352 px, so expanding
+// the pill is a vertical morph in place rather than a second, wider
+// popup. Six 28 px controls with 6 px gaps leave honest room for text.
+constexpr int kExpandedWidth = 352;
 constexpr int kHeight = 46;
 // No drop shadow behind the pill, so the translucent window only needs
 // this hair of room to keep the border stroke from clipping.
@@ -57,8 +59,8 @@ constexpr qreal kAuthorHeight = 15.0;
 constexpr int kTitleFontSize = 12;
 constexpr int kAuthorFontSize = 10;
 constexpr qreal kControlSize = 28.0;
-constexpr qreal kControlGap = 8.0;
-constexpr qreal kControlRightPadding = 14.0;
+constexpr qreal kControlGap = 6.0;
+constexpr qreal kControlRightPadding = 12.0;
 constexpr qreal kControlRadius = 8.0;
 constexpr int kSkipGlyph = 15;
 constexpr int kPlayGlyph = 17;
@@ -69,6 +71,7 @@ constexpr qreal kBorderWidth = 2.5;
 constexpr qreal kProgressEndInset = 2.0;
 constexpr int kScreenMargin = 16;
 constexpr int kQueueGlyph = 15;
+constexpr int kExpandGlyph = 18;
 // The playlist panel matches the expanded pill's width, so the two read as
 // one attached piece when it opens upward.
 constexpr int kPanelGap = 8;
@@ -199,6 +202,41 @@ bool miniPlayerShouldShow(bool enabled, bool songSelected, MainWindowPresence ma
     return enabled && songSelected && mainWindow != MainWindowPresence::Open;
 }
 
+MiniPlayerAnchorSide miniPlayerAnchorSide(const QRect &pill, const QRect &available) {
+    return pill.center().x() <= available.center().x() ? MiniPlayerAnchorSide::Left
+                                                       : MiniPlayerAnchorSide::Right;
+}
+
+QRect miniPlayerExpandedRect(const QRect &pill, const QSize &expanded, const QRect &available,
+                             MiniPlayerAnchorSide side) {
+    // The anchored side edge and the bottom edge stay put. Clamping only
+    // moves the result when the pill was dragged so close to an edge that
+    // keeping both anchors would leave the screen.
+    const int wantedX =
+        side == MiniPlayerAnchorSide::Left ? pill.left() : pill.right() + 1 - expanded.width();
+    const int wantedY = pill.bottom() + 1 - expanded.height();
+    return {clampCoordinate(wantedX, available.left(), available.right() - expanded.width() + 1),
+            clampCoordinate(wantedY, available.top(), available.bottom() - expanded.height() + 1),
+            expanded.width(), expanded.height()};
+}
+
+QRect miniPlayerMorphRect(const QRect &from, const QRect &to, qreal progress) {
+    const qreal clamped = std::clamp(progress, 0.0, 1.0);
+    const auto lerp = [clamped](int start, int end) {
+        return static_cast<int>(std::lround(start + (end - start) * clamped));
+    };
+    return {lerp(from.x(), to.x()), lerp(from.y(), to.y()), lerp(from.width(), to.width()),
+            lerp(from.height(), to.height())};
+}
+
+MiniPlayerDragOutcome miniPlayerDragOutcome(bool expanded, bool hoverExpanded,
+                                            bool passedThreshold) {
+    if (!passedThreshold) {
+        return {};
+    }
+    return {true, expanded, !expanded && hoverExpanded};
+}
+
 MiniPlayerAction miniPlayerControlAction(MiniPlayerControl control, bool localTarget) {
     switch (control) {
     case MiniPlayerControl::Previous:
@@ -210,6 +248,8 @@ MiniPlayerAction miniPlayerControlAction(MiniPlayerControl control, bool localTa
         return localTarget ? MiniPlayerAction::Next : MiniPlayerAction::None;
     case MiniPlayerControl::Queue:
         return MiniPlayerAction::ToggleQueue;
+    case MiniPlayerControl::Expand:
+        return MiniPlayerAction::ToggleCard;
     case MiniPlayerControl::Hide:
         return MiniPlayerAction::Hide;
     case MiniPlayerControl::None:
@@ -558,26 +598,42 @@ void MiniPlayerQueuePanel::paintEvent(QPaintEvent *) {
 MiniPlayerWindow::MiniPlayerWindow(PlayerController &player, ConfigService &config)
     : QWidget(nullptr, Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint |
                            Qt::WindowDoesNotAcceptFocus),
-      m_player(player), m_config(config),
-      m_expand(new HorizontalExpand(this, kCollapsedWidth, kExpandedWidth, 220, this)),
+      m_player(player), m_config(config), m_morphAnimation(new QVariantAnimation(this)),
       m_progressAnimation(new QVariantAnimation(this)), m_panel(new MiniPlayerQueuePanel()),
+      m_longPressSwitch(new InlineSwitch(tr("Long-press mode: "), this)),
       m_hoverTimer(new QTimer(this)) {
     setAttribute(Qt::WA_TranslucentBackground);
     setAttribute(Qt::WA_ShowWithoutActivating);
     setFocusPolicy(Qt::NoFocus);
     setMouseTracking(true);
-    setFixedHeight(kHeight);
     resize(kCollapsedWidth, kHeight);
     setAccessibleName(tr("Floating Mini Player"));
     setWindowTitle(tr("Floating Mini Player"));
 
-    // HorizontalExpand owns the timing and width range used elsewhere in the
-    // app. A top-level window has no layout to notice its min/max changes,
-    // so apply each animated width explicitly.
-    connect(m_expand, &HorizontalExpand::progressChanged, this, [this] {
-        resize(m_expand->currentWidth(), kHeight);
+    // The long-press control is the main window's real InlineSwitch, not a
+    // painted copy. It lives over the expanded row and never takes focus,
+    // so using it cannot pull the keyboard away from Sky.
+    m_longPressSwitch->setFocusPolicy(Qt::NoFocus);
+    m_longPressSwitch->setMouseTracking(true);
+    m_longPressSwitch->hide();
+    connect(m_longPressSwitch, &QAbstractButton::toggled, this, [this](bool enabled) {
+        OrderedJson partial = OrderedJson::object();
+        partial["longPressMode"] = enabled;
+        m_config.updatePanel(partial);
+    });
+
+    // One morph animation drives hover width, card height and geometry.
+    // Keeping them in one place is what makes the pill itself grow toward
+    // the anchored side instead of a second window appearing above it.
+    connect(m_morphAnimation, &QVariantAnimation::valueChanged, this,
+            [this](const QVariant &value) { applyMorph(value.toReal()); });
+    connect(m_morphAnimation, &QVariantAnimation::finished, this, [this] {
+        applyMorph(1.0);
+        layoutLongPressSwitch();
+        updateToolTip();
         update();
     });
+
     m_progressAnimation->setDuration(300);
     m_progressAnimation->setEasingCurve(QEasingCurve::OutCubic);
     connect(m_progressAnimation, &QVariantAnimation::valueChanged, this,
@@ -592,39 +648,57 @@ MiniPlayerWindow::MiniPlayerWindow(PlayerController &player, ConfigService &conf
         if (m_panel->isOpen()) {
             m_panel->refreshQueue(m_player.nowPlayingQueue());
         }
+        refreshCard();
     });
     connect(&m_player, &PlayerController::playingChanged, this, [this] {
         updateToolTip();
+        refreshCard();
         update();
     });
-    connect(&m_player, &PlayerController::positionChanged, this, [this] { refreshProgress(true); });
-    connect(&m_config, &ConfigService::changed, this, &MiniPlayerWindow::refreshVisibility);
-    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, [this] { update(); });
+    connect(&m_player, &PlayerController::positionChanged, this, [this] {
+        refreshProgress(true);
+        refreshCard();
+    });
+    connect(&m_player, &PlayerController::loopModeChanged, this, [this] { refreshCard(); });
+    connect(&m_config, &ConfigService::changed, this, [this] {
+        refreshVisibility();
+        refreshCard();
+    });
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, [this] {
+        m_longPressSwitch->update();
+        update();
+    });
+
     m_hoverTimer->setSingleShot(true);
     m_hoverTimer->setInterval(260);
     connect(m_hoverTimer, &QTimer::timeout, this, [this] {
-        // Pill and panel are one hover region while the panel is up, with a
-        // grace period for crossing the gap between them. Leaving both for
-        // good closes the panel and collapses the pill; a non-activating
-        // window gets no focus loss to key dismissal on, and a global mouse
-        // hook just to catch outside clicks would fight the codebase.
+        // The pill and playlist panel are one hover region while the panel
+        // is up, with a grace period for crossing the gap between them.
+        // Leaving both closes the panel and shrinks the pill back down.
         const QPoint cursor = QCursor::pos();
         if (geometry().contains(cursor) ||
-            (m_panel->isOpen() && m_panel->geometry().contains(cursor))) {
+            (m_panel->isOpen() && m_panel->geometry().contains(cursor)) ||
+            m_expandedView.isInteracting() || m_dragging) {
             return;
         }
+
         closeQueuePanel();
-        if (!m_dragging) {
-            m_expand->setExpanded(false);
+        if (m_cardOpen) {
+            closeCard();
+        } else {
+            setHoverExpanded(false);
         }
         update();
     });
+
     connect(m_panel, &MiniPlayerQueuePanel::pointerEntered, this, [this] {
         if (!m_panel->isOpen()) {
             return;  // crossing a panel that's already fading out
         }
         m_hoverTimer->stop();
-        m_expand->setExpanded(true);
+        if (!m_cardOpen) {
+            setHoverExpanded(true);
+        }
     });
     connect(m_panel, &MiniPlayerQueuePanel::pointerLeft, this,
             &MiniPlayerWindow::scheduleHoverCheck);
@@ -633,6 +707,7 @@ MiniPlayerWindow::MiniPlayerWindow(PlayerController &player, ConfigService &conf
         m_player.playQueueSong(index);
         scheduleHoverCheck();
     });
+
     refreshTarget();
     refreshVisibility();
 }
@@ -646,15 +721,18 @@ QRectF MiniPlayerWindow::controlRect(Control control) const {
     int fromRight = 0;
     switch (control) {
     case Control::Previous:
-        fromRight = 4;
+        fromRight = 5;
         break;
     case Control::Play:
-        fromRight = 3;
+        fromRight = 4;
         break;
     case Control::Next:
-        fromRight = 2;
+        fromRight = 3;
         break;
     case Control::Queue:
+        fromRight = 2;
+        break;
+    case Control::Expand:
         fromRight = 1;
         break;
     case Control::Hide:
@@ -663,18 +741,23 @@ QRectF MiniPlayerWindow::controlRect(Control control) const {
     case Control::None:
         return {};
     }
+
+    // Hover controls live in the pill's bottom band. While the card is
+    // morphing open that band is still the bottom of the window, so the
+    // controls stay under the pointer instead of jumping upward.
     const qreal right =
         pill.right() - kControlRightPadding - fromRight * (kControlSize + kControlGap);
-    return {right - kControlSize, pill.center().y() - kControlSize / 2.0, kControlSize,
+    const qreal bottomBandCenterY = pill.bottom() - kHeight / 2.0;
+    return {right - kControlSize, bottomBandCenterY - kControlSize / 2.0, kControlSize,
             kControlSize};
 }
 
 MiniPlayerWindow::Control MiniPlayerWindow::controlAt(const QPointF &point) const {
-    if (m_expand->progress() < 0.65) {
+    if (m_hoverProgress < 0.65 || m_cardProgress > 0.35) {
         return Control::None;
     }
-    for (const Control control :
-         {Control::Previous, Control::Play, Control::Next, Control::Queue, Control::Hide}) {
+    for (const Control control : {Control::Previous, Control::Play, Control::Next, Control::Queue,
+                                  Control::Expand, Control::Hide}) {
         if (controlRect(control).contains(point)) {
             return control;
         }
@@ -690,23 +773,141 @@ QList<QRect> MiniPlayerWindow::availableScreens() const {
     return screens;
 }
 
+QRect MiniPlayerWindow::collapsedRect() const {
+    const int x =
+        m_anchorSide == MiniPlayerAnchorSide::Left ? m_anchorLeft : m_anchorRight - kCollapsedWidth;
+    return {x, m_anchorBottom - kHeight, kCollapsedWidth, kHeight};
+}
+
+QRect MiniPlayerWindow::hoverRect() const {
+    const QRect collapsed = collapsedRect();
+    return miniPlayerExpandedRect(collapsed, QSize(kExpandedWidth, kHeight), availableForPill(),
+                                  m_anchorSide);
+}
+
+QRectF MiniPlayerWindow::expandedContentRect() const {
+    const QSize card = miniPlayerCardSize();
+
+    // Content sticks to the anchored edge and the bottom while the window
+    // morphs, so a right-side pill visibly grows leftward and upward.
+    const qreal x = m_anchorSide == MiniPlayerAnchorSide::Left ? 0.0 : width() - card.width();
+    const qreal y = height() - card.height();
+    return {x, y, qreal(card.width()), qreal(card.height())};
+}
+
+void MiniPlayerWindow::setAnchorFromGeometry() {
+    const QRect current = geometry();
+    m_anchorSide = miniPlayerAnchorSide(current, availableForPill());
+    m_anchorLeft = current.left();
+    m_anchorRight = current.right() + 1;
+    m_anchorBottom = current.bottom() + 1;
+}
+
+void MiniPlayerWindow::layoutLongPressSwitch() {
+    const bool showSwitch = m_cardOpen && m_cardProgress > 0.65 && !m_dragging;
+    m_longPressSwitch->setVisible(showSwitch);
+    if (!showSwitch) {
+        return;
+    }
+
+    const QRectF row = m_expandedView.longPressRect(expandedContentRect());
+    const QSize hint = m_longPressSwitch->sizeHint();
+    const int switchWidth = std::min<int>(static_cast<int>(row.width()), hint.width());
+    const int switchHeight = hint.height();
+    m_longPressSwitch->setGeometry(
+        QRect(QPoint(static_cast<int>(row.left()),
+                     static_cast<int>(row.center().y() - switchHeight / 2.0)),
+              QSize(switchWidth, switchHeight)));
+    m_longPressSwitch->raise();
+}
+
+void MiniPlayerWindow::applyMorph(qreal progress) {
+    const qreal clamped = std::clamp(progress, 0.0, 1.0);
+    m_hoverProgress = m_morphFromHover + (m_morphToHover - m_morphFromHover) * clamped;
+    m_cardProgress = m_morphFromCard + (m_morphToCard - m_morphFromCard) * clamped;
+
+    if (!m_dragging) {
+        setGeometry(miniPlayerMorphRect(m_morphFrom, m_morphTo, clamped));
+    } else {
+        // While dragging, the morph only drives the size. Position stays
+        // attached to the collapsed pill's landing spot, on the anchored
+        // edge, so the window visibly shrinks under the pointer.
+        const QSize size = miniPlayerMorphRect(m_morphFrom, m_morphTo, clamped).size();
+        const int wantedX = m_anchorSide == MiniPlayerAnchorSide::Left
+                                ? m_dragPillTopLeft.x()
+                                : m_dragPillTopLeft.x() + kCollapsedWidth - size.width();
+        const int wantedY = m_dragPillTopLeft.y() + kHeight - size.height();
+        setGeometry(wantedX, wantedY, size.width(), size.height());
+    }
+    layoutLongPressSwitch();
+    update();
+}
+
+void MiniPlayerWindow::animateMorph(const QRect &to, qreal hoverProgress, qreal cardProgress,
+                                    int durationMs) {
+    m_morphAnimation->stop();
+    m_morphFrom = geometry();
+    m_morphTo = to;
+    m_morphFromHover = m_hoverProgress;
+    m_morphToHover = hoverProgress;
+    m_morphFromCard = m_cardProgress;
+    m_morphToCard = cardProgress;
+
+    const qreal distance = std::max(std::abs(m_morphToHover - m_morphFromHover),
+                                    std::abs(m_morphToCard - m_morphFromCard));
+    if (distance <= 0.001 && m_morphFrom == m_morphTo) {
+        applyMorph(1.0);
+        return;
+    }
+
+    m_morphAnimation->setEasingCurve(easingCurve(
+        cardProgress > m_cardProgress || hoverProgress > m_hoverProgress ? Easing::EaseOut
+                                                                         : Easing::Ease));
+    m_morphAnimation->setDuration(
+        std::max(60, static_cast<int>(std::lround(durationMs * std::max(distance, 0.35)))));
+    m_morphAnimation->setStartValue(0.0);
+    m_morphAnimation->setEndValue(1.0);
+    m_morphAnimation->start();
+}
+
+void MiniPlayerWindow::setHoverExpanded(bool expanded) {
+    if (m_cardOpen || m_dragging) {
+        return;
+    }
+
+    if (expanded) {
+        // Decide the side before growing and stick with it for this
+        // expansion, so a pill near the middle cannot flip mid-animation.
+        setAnchorFromGeometry();
+        animateMorph(hoverRect(), 1.0, 0.0, 220);
+    } else {
+        animateMorph(collapsedRect(), 0.0, 0.0, 190);
+    }
+}
+
 void MiniPlayerWindow::placeInitially() {
     const QList<QRect> screens = availableScreens();
     if (screens.isEmpty()) {
         return;
     }
+
     const PanelConfig panel = m_config.panel();
-    const QSize wantedSize(kExpandedWidth, kHeight);
+    const QSize collapsedSize(kCollapsedWidth, kHeight);
     if (panel.miniPlayerX && panel.miniPlayerY) {
-        move(miniPlayerClampedPosition(QPoint(*panel.miniPlayerX, *panel.miniPlayerY), wantedSize,
-                                       screens));
+        // Stored position is the collapsed pill's top-left. The expanded
+        // size never writes itself into the stored spot.
+        move(miniPlayerClampedPosition(QPoint(*panel.miniPlayerX, *panel.miniPlayerY),
+                                       collapsedSize, screens));
     } else {
         QRect primary = screens.first();
         if (QScreen *screen = QGuiApplication::primaryScreen()) {
             primary = screen->availableGeometry();
         }
-        move(miniPlayerDefaultPosition(primary, wantedSize));
+        move(miniPlayerDefaultPosition(primary, collapsedSize));
     }
+
+    resize(collapsedSize);
+    setAnchorFromGeometry();
     m_placed = true;
 }
 
@@ -733,6 +934,7 @@ void MiniPlayerWindow::refreshVisibility() {
         }
     } else {
         closeQueuePanel(false);
+        closeCard(false);
         hide();
     }
 }
@@ -752,12 +954,16 @@ void MiniPlayerWindow::toggleQueuePanel() {
         closeQueuePanel();
         return;
     }
+
     PlaybackQueue queue = m_player.nowPlayingQueue();
     if (queue.songs.empty()) {
         return;
     }
+
     m_hoverTimer->stop();
-    m_expand->setExpanded(true);
+    if (!m_cardOpen) {
+        setHoverExpanded(true);
+    }
     m_panel->showQueue(std::move(queue), geometry(), availableForPill());
     updateToolTip();
     update();
@@ -771,12 +977,137 @@ void MiniPlayerWindow::closeQueuePanel(bool animated) {
     }
 }
 
+MiniPlayerCardState MiniPlayerWindow::cardState() const {
+    const PlaybackTarget &target = m_player.target();
+    MiniPlayerCardState state;
+    state.title = toQString(target.name);
+    if (state.title.trimmed().isEmpty() || state.title == QStringLiteral("Untitled")) {
+        state.title = tr("Untitled");
+    }
+    state.author = toQString(target.author).trimmed();
+    if (state.author.isEmpty() || state.author == QStringLiteral("Unknown")) {
+        state.author = tr("Unknown");
+    }
+    state.playing = m_player.isPlaying();
+    state.localTarget = target.kind == PlaybackTarget::Kind::Local;
+    state.positionSeconds = m_player.position();
+    state.totalSeconds = target.totalSeconds;
+    state.loopMode = m_player.loopMode();
+    state.longPressMode = m_config.panel().longPressMode;
+    state.speed = ConfigService::safeSpeed(m_config.panel());
+    return state;
+}
+
+void MiniPlayerWindow::refreshCard() {
+    const MiniPlayerCardState state = cardState();
+    m_expandedView.setState(state);
+    m_longPressSwitch->setCheckedSilently(state.longPressMode);
+    if (m_cardOpen) {
+        update();
+    }
+}
+
+void MiniPlayerWindow::toggleCard() {
+    if (m_cardOpen) {
+        closeCard();
+        return;
+    }
+
+    closeQueuePanel();
+    m_hoverTimer->stop();
+    refreshCard();
+
+    // Anchor from the pill as it stands now. On the right half the right
+    // edge stays fixed and the window grows leftward and upward; on the
+    // left half it grows rightward and upward.
+    setAnchorFromGeometry();
+    m_cardOpen = true;
+    const QRect target =
+        miniPlayerExpandedRect(geometry(), miniPlayerCardSize(), availableForPill(), m_anchorSide);
+    animateMorph(target, 1.0, 1.0, 190);
+    updateToolTip();
+    update();
+}
+
+void MiniPlayerWindow::closeCard(bool animated) {
+    if (!m_cardOpen && m_cardProgress <= 0.001) {
+        layoutLongPressSwitch();
+        return;
+    }
+
+    m_cardOpen = false;
+    m_expandedView.clearInteraction();
+    layoutLongPressSwitch();
+
+    if (!animated) {
+        m_morphAnimation->stop();
+        m_hoverProgress = 0.0;
+        m_cardProgress = 0.0;
+        setGeometry(collapsedRect());
+        updateToolTip();
+        update();
+        return;
+    }
+
+    // Collapse toward the same anchored edge. If the cursor is still on
+    // the pill, land on the hover row; otherwise shrink all the way down.
+    const bool cursorInside = geometry().contains(QCursor::pos());
+    if (cursorInside) {
+        animateMorph(hoverRect(), 1.0, 0.0, 150);
+    } else {
+        animateMorph(collapsedRect(), 0.0, 0.0, 170);
+    }
+    updateToolTip();
+    update();
+}
+
+void MiniPlayerWindow::handleExpandedAction(const MiniPlayerExpandedView::Action &action) {
+    using Kind = MiniPlayerExpandedView::Action::Kind;
+
+    switch (action.kind) {
+    case Kind::Collapse:
+        closeCard();
+        scheduleHoverCheck();
+        break;
+    case Kind::ToggleQueue:
+        toggleQueuePanel();
+        break;
+    case Kind::Previous:
+        m_player.previous();
+        break;
+    case Kind::TogglePlay:
+        m_player.togglePlay();
+        break;
+    case Kind::Next:
+        m_player.next();
+        break;
+    case Kind::CycleLoop:
+        m_player.cycleLoopMode();
+        break;
+    case Kind::Seek:
+        m_player.seek(action.seconds);
+        break;
+    case Kind::SpeedCommitted: {
+        OrderedJson partial = OrderedJson::object();
+        partial["speed"] = jsonNumber(action.speed);
+        m_config.updatePanel(partial);
+        break;
+    }
+    case Kind::None:
+        break;
+    }
+    refreshCard();
+    updateToolTip();
+    update();
+}
+
 void MiniPlayerWindow::scheduleHoverCheck() {
     m_hoverTimer->start();
 }
 
 void MiniPlayerWindow::refreshTarget() {
     refreshProgress(false);
+    refreshCard();
     updateToolTip();
     update();
 }
@@ -784,6 +1115,7 @@ void MiniPlayerWindow::refreshTarget() {
 void MiniPlayerWindow::refreshProgress(bool animated) {
     const qreal wanted = miniPlayerProgress(m_player.position(), m_player.target().totalSeconds);
     m_progressAnimation->stop();
+
     // A new song or a seek backwards snaps instead of animating: easing a
     // reset from the old song's position down to zero was real right-to-left
     // motion, which read as reversed progress.
@@ -792,6 +1124,7 @@ void MiniPlayerWindow::refreshProgress(bool animated) {
         update();
         return;
     }
+
     // PlayerController reports whole seconds, exactly as the main progress
     // slider receives them. Ease only to that reported value; never predict
     // ahead, because instrument/focus pauses can hold the real position.
@@ -801,9 +1134,18 @@ void MiniPlayerWindow::refreshProgress(bool animated) {
 }
 
 void MiniPlayerWindow::persistPosition() {
-    const QPoint clamped =
-        miniPlayerClampedPosition(pos(), QSize(kExpandedWidth, kHeight), availableScreens());
-    move(clamped);
+    // Persist the collapsed pill, never the expanded card. Reopening the
+    // app therefore puts the pill back on the same side and spot, and the
+    // expanded size cannot corrupt the stored position.
+    const QPoint clamped = miniPlayerClampedPosition(
+        m_dragPillTopLeft, QSize(kCollapsedWidth, kHeight), availableScreens());
+    m_dragPillTopLeft = clamped;
+    m_anchorLeft = clamped.x();
+    m_anchorRight = clamped.x() + kCollapsedWidth;
+    m_anchorBottom = clamped.y() + kHeight;
+    m_anchorSide =
+        miniPlayerAnchorSide(QRect(clamped, QSize(kCollapsedWidth, kHeight)), availableForPill());
+
     OrderedJson partial = OrderedJson::object();
     partial["miniPlayerX"] = clamped.x();
     partial["miniPlayerY"] = clamped.y();
@@ -811,6 +1153,31 @@ void MiniPlayerWindow::persistPosition() {
 }
 
 void MiniPlayerWindow::updateToolTip() {
+    if (m_cardOpen && m_cardProgress > 0.65) {
+        switch (m_expandedView.hoveredControl()) {
+        case MiniPlayerExpandedView::Control::Collapse:
+            setToolTip(tr("Collapse mini player"));
+            return;
+        case MiniPlayerExpandedView::Control::Queue:
+            setToolTip(m_panel->isOpen() ? tr("Hide playlist") : tr("Show playlist"));
+            return;
+        case MiniPlayerExpandedView::Control::ResetSpeed:
+            setToolTip(tr("Reset speed"));
+            return;
+        case MiniPlayerExpandedView::Control::Previous:
+            setToolTip(tr("Previous song"));
+            return;
+        case MiniPlayerExpandedView::Control::Play:
+            setToolTip(m_player.isPlaying() ? tr("Pause") : tr("Play"));
+            return;
+        case MiniPlayerExpandedView::Control::Next:
+            setToolTip(tr("Next song"));
+            return;
+        default:
+            break;
+        }
+    }
+
     switch (m_hovered) {
     case Control::Previous:
         setToolTip(tr("Previous song"));
@@ -823,6 +1190,9 @@ void MiniPlayerWindow::updateToolTip() {
         break;
     case Control::Queue:
         setToolTip(m_panel->isOpen() ? tr("Hide playlist") : tr("Show playlist"));
+        break;
+    case Control::Expand:
+        setToolTip(m_cardOpen ? tr("Collapse mini player") : tr("Expand mini player"));
         break;
     case Control::Hide:
         setToolTip(tr("Hide mini player"));
@@ -843,19 +1213,19 @@ void MiniPlayerWindow::showEvent(QShowEvent *event) {
 void MiniPlayerWindow::enterEvent(QEnterEvent *event) {
     QWidget::enterEvent(event);
     m_hoverTimer->stop();
-    move(miniPlayerClampedPosition(pos(), QSize(kExpandedWidth, kHeight), availableScreens()));
-    m_expand->setExpanded(true);
+    if (!m_cardOpen && !m_dragging) {
+        setHoverExpanded(true);
+    }
 }
 
 void MiniPlayerWindow::leaveEvent(QEvent *event) {
     QWidget::leaveEvent(event);
     m_hovered = Control::None;
     updateToolTip();
-    if (m_panel->isOpen()) {
-        // The mouse may just be crossing the gap into the panel.
+    if (m_panel->isOpen() || m_cardOpen) {
         scheduleHoverCheck();
     } else if (!m_dragging) {
-        m_expand->setExpanded(false);
+        setHoverExpanded(false);
     }
     update();
 }
@@ -864,30 +1234,47 @@ void MiniPlayerWindow::mousePressEvent(QMouseEvent *event) {
     if (event->button() != Qt::LeftButton) {
         return;
     }
-    m_pressed = controlAt(event->position());
+
+    const QPointF point = event->position();
     m_pressGlobal = event->globalPosition().toPoint();
+    m_dragging = false;
+
+    if (m_cardOpen && m_cardProgress > 0.65 &&
+        m_expandedView.mousePress(point, expandedContentRect())) {
+        m_expandedPressed = true;
+        m_pressed = Control::None;
+        m_maybeDrag = false;
+        update();
+        event->accept();
+        return;
+    }
+
+    m_pressed = controlAt(point);
     m_dragOffset = m_pressGlobal - pos();
     m_maybeDrag = m_pressed == Control::None;
-    m_dragging = false;
     update();
     event->accept();
 }
 
 void MiniPlayerWindow::mouseDoubleClickEvent(QMouseEvent *event) {
-    if (event->button() != Qt::LeftButton ||
-        !miniPlayerDoubleClickRestores(controlAt(event->position()))) {
+    const QPointF point = event->position();
+    const bool onExpandedControl =
+        m_cardOpen && m_cardProgress > 0.65 &&
+        m_expandedView.hoveredControl() != MiniPlayerExpandedView::Control::None;
+    if (event->button() != Qt::LeftButton || onExpandedControl ||
+        !miniPlayerDoubleClickRestores(controlAt(point))) {
         // Buttons stay buttons. Qt already delivered the first click of
         // the pair through press and release, so the control did its job;
         // the double-click itself adds nothing there.
         QWidget::mouseDoubleClickEvent(event);
         return;
     }
+
     // Qt sends this instead of a second press, and the first release
     // already cleared the drag state, so a drag can never be mid-flight
     // here. Clear it anyway before asking for the restore: the pill is
     // about to hide itself, and it must not come back thinking the mouse
-    // is still holding it. The trailing release then finds no pressed
-    // control and no drag, so it does nothing.
+    // is still holding it.
     m_dragging = false;
     m_maybeDrag = false;
     m_pressed = Control::None;
@@ -898,15 +1285,63 @@ void MiniPlayerWindow::mouseDoubleClickEvent(QMouseEvent *event) {
 
 void MiniPlayerWindow::mouseMoveEvent(QMouseEvent *event) {
     const QPoint global = event->globalPosition().toPoint();
-    if (m_maybeDrag && (global - m_pressGlobal).manhattanLength() >= 4) {
-        m_dragging = true;
-        closeQueuePanel(false);
+
+    if (m_expandedView.isInteracting()) {
+        m_expandedView.mouseMove(event->position(), expandedContentRect());
+        update();
+        return;
     }
+
+    if (m_maybeDrag && (global - m_pressGlobal).manhattanLength() >= 4) {
+        const MiniPlayerDragOutcome outcome =
+            miniPlayerDragOutcome(m_cardOpen, m_hoverProgress > 0.65, true);
+        m_dragging = true;
+        m_reexpandAfterDrag = outcome.reexpandAfterDrag;
+        m_hoverAfterDrag = outcome.hoverAfterDrag;
+        closeQueuePanel(false);
+
+        // Moving always shrinks the pill first. The expanded state is
+        // remembered, not kept on screen, and only returns on release.
+        m_cardOpen = false;
+        m_expandedView.clearInteraction();
+        layoutLongPressSwitch();
+
+        const qreal grabRatio =
+            width() > 0 ? std::clamp(qreal(m_pressGlobal.x() - x()) / width(), 0.0, 1.0) : 0.5;
+        m_dragOffset =
+            QPoint(static_cast<int>(std::lround(grabRatio * kCollapsedWidth)), kHeight / 2);
+        m_dragPillTopLeft = global - m_dragOffset;
+
+        animateMorph(QRect(m_dragPillTopLeft, QSize(kCollapsedWidth, kHeight)), 0.0, 0.0, 130);
+    }
+
     if (m_dragging) {
-        move(miniPlayerClampedPosition(global - m_dragOffset, size(), availableScreens()));
+        m_dragPillTopLeft = miniPlayerClampedPosition(
+            global - m_dragOffset, QSize(kCollapsedWidth, kHeight), availableScreens());
+
+        // Size comes from the shrink morph; position keeps the anchored
+        // edge and bottom attached to where the collapsed pill will land.
+        const int currentWidth = std::max(kCollapsedWidth, width());
+        const int currentHeight = std::max(kHeight, height());
+        const int wantedX = m_anchorSide == MiniPlayerAnchorSide::Left
+                                ? m_dragPillTopLeft.x()
+                                : m_dragPillTopLeft.x() + kCollapsedWidth - currentWidth;
+        const int wantedY = m_dragPillTopLeft.y() + kHeight - currentHeight;
+        setGeometry(wantedX, wantedY, currentWidth, currentHeight);
         setCursor(Qt::ClosedHandCursor);
         return;
     }
+
+    if (m_cardOpen && m_cardProgress > 0.65) {
+        m_expandedView.mouseMove(event->position(), expandedContentRect());
+        const auto hovered = m_expandedView.hoveredControl();
+        setCursor(hovered == MiniPlayerExpandedView::Control::None ? Qt::OpenHandCursor
+                                                                   : Qt::PointingHandCursor);
+        updateToolTip();
+        update();
+        return;
+    }
+
     const Control hovered = controlAt(event->position());
     if (hovered != m_hovered) {
         m_hovered = hovered;
@@ -920,15 +1355,41 @@ void MiniPlayerWindow::mouseReleaseEvent(QMouseEvent *event) {
     if (event->button() != Qt::LeftButton) {
         return;
     }
+
+    if (m_expandedPressed || m_expandedView.isInteracting()) {
+        m_expandedPressed = false;
+        handleExpandedAction(m_expandedView.mouseRelease(event->position(), expandedContentRect()));
+        event->accept();
+        return;
+    }
+
     const bool wasDragging = m_dragging;
     const Control released = controlAt(event->position());
     m_dragging = false;
     m_maybeDrag = false;
     unsetCursor();
+
     if (wasDragging) {
         persistPosition();
-        if (!rect().contains(event->position().toPoint())) {
-            m_expand->setExpanded(false);
+
+        if (m_reexpandAfterDrag) {
+            // Release is the moment it grows again, in the direction of
+            // whichever side it landed on.
+            m_reexpandAfterDrag = false;
+            m_hoverAfterDrag = false;
+            setGeometry(collapsedRect());
+            m_hoverProgress = 0.0;
+            m_cardProgress = 0.0;
+            toggleCard();
+        } else if (m_hoverAfterDrag && rect().contains(event->position().toPoint())) {
+            m_hoverAfterDrag = false;
+            setGeometry(collapsedRect());
+            m_hoverProgress = 0.0;
+            m_cardProgress = 0.0;
+            setHoverExpanded(true);
+        } else {
+            m_hoverAfterDrag = false;
+            animateMorph(collapsedRect(), 0.0, 0.0, 130);
         }
     } else if (m_pressed != Control::None && released == m_pressed) {
         const bool local = m_player.target().kind == PlaybackTarget::Kind::Local;
@@ -945,6 +1406,9 @@ void MiniPlayerWindow::mouseReleaseEvent(QMouseEvent *event) {
         case MiniPlayerAction::ToggleQueue:
             toggleQueuePanel();
             break;
+        case MiniPlayerAction::ToggleCard:
+            toggleCard();
+            break;
         case MiniPlayerAction::Hide: {
             OrderedJson partial = OrderedJson::object();
             partial["miniPlayer"] = false;
@@ -955,6 +1419,7 @@ void MiniPlayerWindow::mouseReleaseEvent(QMouseEvent *event) {
             break;
         }
     }
+
     m_pressed = Control::None;
     update();
     event->accept();
@@ -965,126 +1430,156 @@ void MiniPlayerWindow::paintEvent(QPaintEvent *) {
     const PlaybackTarget &target = m_player.target();
     QPainter painter(this);
     preparePainter(painter);
-    const QRectF pill = pillRect();
-    const qreal radius = pill.height() / 2.0;
-    painter.fillPath(roundedPath(pill, radius), withAlpha(theme.popoverFill, 0.97));
+
+    const QRectF body = pillRect();
+    const qreal radius = 23.0 + (18.0 - 23.0) * m_cardProgress;
+    painter.fillPath(roundedPath(body, radius), withAlpha(theme.popoverFill, 0.97));
     painter.setPen(QPen(theme.popoverBorder, 1.0));
     painter.setBrush(Qt::NoBrush);
-    painter.drawPath(roundedPath(pill.adjusted(0.5, 0.5, -0.5, -0.5), radius - 0.5));
+    painter.drawPath(roundedPath(body.adjusted(0.5, 0.5, -0.5, -0.5), radius - 0.5));
 
-    const QRectF cover = miniPlayerCoverRect(pill);
-    // The auto-piano badge is a full circle, so it reads as an icon
-    // rather than missing artwork. Its slot's left, top, bottom and text
-    // margins are all the same derived value. There is no cover art path
-    // on purpose: the pill never touches the network.
-    const qreal coverRadius = kCoverSize / 2.0;
-    painter.save();
-    painter.setClipPath(roundedPath(cover, coverRadius));
-    QLinearGradient gradient(cover.topLeft(), cover.bottomRight());
-    gradient.setColorAt(0.0, blend(theme.cardFill, theme.hoverColor, 0.28));
-    gradient.setColorAt(1.0, blend(theme.cardFill, theme.cardSelectedTint, 0.42));
-    painter.fillRect(cover, gradient);
-    // The app mark's piano keys with a play triangle where its circle
-    // sits: a piano playing itself, not generic music. One tinted
-    // silhouette, so every theme recolors it.
-    const QPixmap glyph = IconCache::pixmap(QStringLiteral("auto-piano"), kCoverGlyph,
-                                            theme.hoverColor, devicePixelRatioF());
-    painter.drawPixmap(
-        QPointF(cover.center().x() - kCoverGlyph / 2.0, cover.center().y() - kCoverGlyph / 2.0),
-        glyph);
-    painter.restore();
-    painter.setPen(QPen(withAlpha(theme.fontColor, 0.12), 1.0));
-    painter.drawPath(roundedPath(cover.adjusted(0.5, 0.5, -0.5, -0.5), coverRadius - 0.5));
-
-    const qreal textLeft = miniPlayerTextLeft(pill);
-    const qreal controlsLeft = controlRect(Control::Previous).left();
-    const qreal textRight = pill.right() - kTextRightPadding +
-                            (controlsLeft - kTextControlGap - (pill.right() - kTextRightPadding)) *
-                                m_expand->progress();
-    const qreal textWidth = std::max(24.0, textRight - textLeft);
-    const QFont titleFont = FontLoader::font(kTitleFontSize, QFont::DemiBold);
-    const QFont authorFont = FontLoader::font(kAuthorFontSize, QFont::Normal);
-    painter.setFont(titleFont);
-    painter.setPen(theme.fontColor);
-    painter.drawText(
-        QRectF(textLeft, pill.top() + kTitleTop, textWidth, kTitleHeight),
-        Qt::AlignLeft | Qt::AlignVCenter,
-        QFontMetricsF(titleFont).elidedText(toQString(target.name), Qt::ElideRight, textWidth));
-    QString author = toQString(target.author).trimmed();
-    if (author.isEmpty() || author == QStringLiteral("Unknown")) {
-        author = tr("Unknown");
+    // Expanded content fades in as the same window grows. It is anchored
+    // to the bottom and to the side the pill started on, so the growth
+    // direction is visible rather than a teleport to the final geometry.
+    if (m_cardProgress > 0.01) {
+        const qreal reveal = std::clamp((m_cardProgress - 0.20) / 0.80, 0.0, 1.0);
+        m_expandedView.paint(painter, expandedContentRect(), reveal);
     }
-    painter.setFont(authorFont);
-    painter.setPen(withAlpha(theme.fontColor, 0.68));
-    painter.drawText(QRectF(textLeft, pill.top() + kAuthorTop, textWidth, kAuthorHeight),
-                     Qt::AlignLeft | Qt::AlignVCenter,
-                     QFontMetricsF(authorFont).elidedText(author, Qt::ElideRight, textWidth));
 
-    const qreal reveal = std::clamp((m_expand->progress() - 0.35) / 0.65, 0.0, 1.0);
-    if (reveal > 0.0) {
+    const qreal pillOpacity = std::clamp(1.0 - m_cardProgress / 0.45, 0.0, 1.0);
+    if (pillOpacity > 0.01) {
         painter.save();
-        painter.setOpacity(reveal);
-        const bool local = target.kind == PlaybackTarget::Kind::Local;
-        const struct {
-            Control control;
-            QString icon;
-            bool enabled;
-            int glyph;
-        } controls[] = {
-            {Control::Previous, QStringLiteral("skip-start-fill"), local, kSkipGlyph},
-            {Control::Play,
-             m_player.isPlaying() ? QStringLiteral("pause-fill") : QStringLiteral("play-fill"),
-             true, kPlayGlyph},
-            {Control::Next, QStringLiteral("skip-end-fill"), local, kSkipGlyph},
-            {Control::Queue, QStringLiteral("music-note-list"), true, kQueueGlyph},
-            {Control::Hide, QStringLiteral("x-lg"), true, kHideGlyph},
-        };
-        for (const auto &item : controls) {
-            const QRectF rect = controlRect(item.control);
-            const bool play = item.control == Control::Play;
-            const bool hovered = item.control == m_hovered;
-            const bool pressed = item.control == m_pressed;
-            const bool active = item.control == Control::Queue && m_panel->isOpen();
-            if (play || hovered || pressed || active) {
-                QColor fill = play ? theme.hoverColor : withAlpha(theme.hoverColor, 0.14);
-                if (hovered && play) {
-                    fill = blend(fill, theme.fontColor, 0.10);
+        painter.setOpacity(pillOpacity);
+        painter.translate(0.0, height() - kHeight);
+
+        const QRectF pill(1.0, 1.0, width() - 2.0, kHeight - 2.0);
+        const QRectF cover = miniPlayerCoverRect(pill);
+        const qreal coverRadius = kCoverSize / 2.0;
+        painter.save();
+        painter.setClipPath(roundedPath(cover, coverRadius));
+        QLinearGradient gradient(cover.topLeft(), cover.bottomRight());
+        gradient.setColorAt(0.0, blend(theme.cardFill, theme.hoverColor, 0.28));
+        gradient.setColorAt(1.0, blend(theme.cardFill, theme.cardSelectedTint, 0.42));
+        painter.fillRect(cover, gradient);
+        painter.drawPixmap(
+            QPointF(cover.center().x() - kCoverGlyph / 2.0, cover.center().y() - kCoverGlyph / 2.0),
+            IconCache::pixmap(QStringLiteral("auto-piano"), kCoverGlyph, theme.hoverColor,
+                              devicePixelRatioF()));
+        painter.restore();
+        painter.setPen(QPen(withAlpha(theme.fontColor, 0.12), 1.0));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawPath(roundedPath(cover.adjusted(0.5, 0.5, -0.5, -0.5), coverRadius - 0.5));
+
+        const qreal textLeft = miniPlayerTextLeft(pill);
+        const qreal controlsLeft = controlRect(Control::Previous).left();
+        const qreal textRight =
+            pill.right() - kTextRightPadding +
+            (controlsLeft - kTextControlGap - (pill.right() - kTextRightPadding)) * m_hoverProgress;
+        const qreal textWidth = std::max(24.0, textRight - textLeft);
+        const QFont titleFont = FontLoader::font(kTitleFontSize, QFont::DemiBold);
+        const QFont authorFont = FontLoader::font(kAuthorFontSize, QFont::Normal);
+
+        painter.setFont(titleFont);
+        painter.setPen(theme.fontColor);
+        painter.drawText(
+            QRectF(textLeft, pill.top() + kTitleTop, textWidth, kTitleHeight),
+            Qt::AlignLeft | Qt::AlignVCenter,
+            QFontMetricsF(titleFont).elidedText(toQString(target.name), Qt::ElideRight, textWidth));
+
+        QString author = toQString(target.author).trimmed();
+        if (author.isEmpty() || author == QStringLiteral("Unknown")) {
+            author = tr("Unknown");
+        }
+        painter.setFont(authorFont);
+        painter.setPen(withAlpha(theme.fontColor, 0.68));
+        painter.drawText(QRectF(textLeft, pill.top() + kAuthorTop, textWidth, kAuthorHeight),
+                         Qt::AlignLeft | Qt::AlignVCenter,
+                         QFontMetricsF(authorFont).elidedText(author, Qt::ElideRight, textWidth));
+
+        const qreal reveal = std::clamp((m_hoverProgress - 0.35) / 0.65, 0.0, 1.0);
+        if (reveal > 0.0) {
+            painter.save();
+            painter.setOpacity(pillOpacity * reveal);
+            const bool local = target.kind == PlaybackTarget::Kind::Local;
+            const struct {
+                Control control;
+                QString icon;
+                bool enabled;
+                int glyph;
+            } controls[] = {
+                {Control::Previous, QStringLiteral("skip-start-fill"), local, kSkipGlyph},
+                {Control::Play,
+                 m_player.isPlaying() ? QStringLiteral("pause-fill") : QStringLiteral("play-fill"),
+                 true, kPlayGlyph},
+                {Control::Next, QStringLiteral("skip-end-fill"), local, kSkipGlyph},
+                {Control::Queue, QStringLiteral("music-note-list"), true, kQueueGlyph},
+                {Control::Expand, QStringLiteral("chevron-up"), true, kExpandGlyph},
+                {Control::Hide, QStringLiteral("x-lg"), true, kHideGlyph},
+            };
+
+            for (const auto &item : controls) {
+                QRectF rect = controlRect(item.control);
+                rect.translate(0.0, -(height() - kHeight));
+                const bool play = item.control == Control::Play;
+                const bool hovered = item.control == m_hovered;
+                const bool pressed = item.control == m_pressed;
+                const bool active = (item.control == Control::Queue && m_panel->isOpen()) ||
+                                    (item.control == Control::Expand && m_cardOpen);
+
+                if (play || hovered || pressed || active) {
+                    QColor fill = play ? theme.hoverColor : withAlpha(theme.hoverColor, 0.14);
+                    if (hovered && play) {
+                        fill = blend(fill, theme.fontColor, 0.10);
+                    }
+                    if (pressed) {
+                        fill = play ? blend(theme.hoverColor, theme.fontColor, 0.22)
+                                    : withAlpha(theme.hoverColor, 0.26);
+                    }
+                    painter.fillPath(roundedPath(rect, kControlRadius), fill);
                 }
-                if (pressed) {
-                    fill = play ? blend(theme.hoverColor, theme.fontColor, 0.22)
-                                : withAlpha(theme.hoverColor, 0.26);
+
+                // Arrows and the other controls use the theme foreground.
+                // The expand chevron was invisible before because its SVG
+                // file did not exist, not because of the tint.
+                QColor ink = play ? (theme.hoverColor.lightnessF() > 0.62 ? theme.accent.black
+                                                                          : theme.accent.white)
+                                  : theme.fontColor;
+                if (!item.enabled) {
+                    ink = withAlpha(ink, 0.32);
                 }
-                painter.fillPath(roundedPath(rect, kControlRadius), fill);
+                painter.drawPixmap(
+                    QPointF(rect.center().x() - item.glyph / 2.0,
+                            rect.center().y() - item.glyph / 2.0),
+                    IconCache::pixmap(item.icon, item.glyph, ink, devicePixelRatioF()));
             }
-            // Custom themes may use a pale accent, so derive the glyph ink
-            // from the selected accent instead of assuming a dark pill.
-            QColor ink = play ? (theme.hoverColor.lightnessF() > 0.62 ? theme.accent.black
-                                                                      : theme.accent.white)
-                              : theme.fontColor;
-            if (!item.enabled) {
-                ink = withAlpha(ink, 0.32);
-            }
-            painter.drawPixmap(
-                QPointF(rect.center().x() - item.glyph / 2.0, rect.center().y() - item.glyph / 2.0),
-                IconCache::pixmap(item.icon, item.glyph, ink, devicePixelRatioF()));
+            painter.restore();
         }
         painter.restore();
     }
 
-    // The progress is the bottom border itself: a faint straight track on
-    // the bottom line, then the accent stroke covers it from the left to
-    // the song's reported position. No arcs, so nothing bends upward.
-    const QRectF border = pill.adjusted(kBorderWidth / 2.0, kBorderWidth / 2.0, -kBorderWidth / 2.0,
-                                        -kBorderWidth / 2.0);
-    QPen track(withAlpha(theme.fontColor, 0.16), kBorderWidth, Qt::SolidLine, Qt::RoundCap,
-               Qt::RoundJoin);
-    painter.setPen(track);
-    painter.setBrush(Qt::NoBrush);
-    painter.drawPath(bottomBorderPath(border, 1.0));
-    if (m_progress > 0.0) {
-        QPen played(theme.hoverColor, kBorderWidth, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-        painter.setPen(played);
-        painter.drawPath(bottomBorderPath(border, m_progress));
+    if (m_cardProgress < 0.99) {
+        // The progress is the bottom border itself while the pill is in
+        // pill form. Once expanded, the seek bar inside takes over.
+        const QRectF border = body.adjusted(kBorderWidth / 2.0, kBorderWidth / 2.0,
+                                            -kBorderWidth / 2.0, -kBorderWidth / 2.0);
+        QRectF bottomBand(border.left(), body.bottom() - kHeight + 1.0, border.width(),
+                          kHeight - 2.0);
+        bottomBand = bottomBand.adjusted(kBorderWidth / 2.0, kBorderWidth / 2.0,
+                                         -kBorderWidth / 2.0, -kBorderWidth / 2.0);
+
+        painter.save();
+        painter.setOpacity(pillOpacity);
+        QPen track(withAlpha(theme.fontColor, 0.16), kBorderWidth, Qt::SolidLine, Qt::RoundCap,
+                   Qt::RoundJoin);
+        painter.setPen(track);
+        painter.setBrush(Qt::NoBrush);
+        painter.drawPath(bottomBorderPath(bottomBand, 1.0));
+        if (m_progress > 0.0) {
+            QPen played(theme.hoverColor, kBorderWidth, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+            painter.setPen(played);
+            painter.drawPath(bottomBorderPath(bottomBand, m_progress));
+        }
+        painter.restore();
     }
 }
 

@@ -28,8 +28,17 @@ signals:
     void stateChanged();
 
 private:
+    struct ScanReport {
+        InstrumentScan scan;
+        const char *source = "none";
+        int windowWidth = 0;
+        int windowHeight = 0;
+        int captureWidth = 0;
+        int captureHeight = 0;
+    };
+
     void run();
-    void onScan(std::uint64_t generation, InstrumentView view);
+    void onScan(std::uint64_t generation, const ScanReport &report);
 
     std::mutex m_mutex;
     std::condition_variable m_wake;

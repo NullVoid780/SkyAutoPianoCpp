@@ -17,10 +17,10 @@ namespace sky {
 namespace {
 
 constexpr int kPadding = 20;
-constexpr qreal kRadius = 16;
-constexpr int kTile = 60;
-constexpr qreal kTileRadius = 14;
-constexpr int kTileGlyph = 28;
+constexpr qreal kRadius = 12;
+constexpr int kTile = 56;
+constexpr qreal kTileRadius = 12;
+constexpr int kTileGlyph = 26;
 constexpr int kTileGap = 18;
 constexpr int kPillHeight = 32;
 constexpr int kPillPadX = 14;

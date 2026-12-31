@@ -152,6 +152,58 @@ void InstrumentWatcher::setActive(bool active) {
     m_wake.notify_all();
 }
 
+InstrumentWatcher::ScanReport InstrumentWatcher::probeOnce() {
+    ScanReport report;
+    CaptureCache cache;
+    const auto sky = reinterpret_cast<HWND>(skyinput::findWindow(L"Sky"));
+    if (!sky || IsIconic(sky)) {
+        return report;
+    }
+    report.windowFound = true;
+    RECT client{};
+    POINT origin{0, 0};
+    if (!GetClientRect(sky, &client) || !ClientToScreen(sky, &origin)) {
+        return report;
+    }
+    const int width = client.right - client.left;
+    const int height = client.bottom - client.top;
+    report.windowWidth = width;
+    report.windowHeight = height;
+    if (width <= 0 || height <= 0 || width > kMaxWindowDim || height > kMaxWindowDim) {
+        return report;
+    }
+    const int outHeight = std::min(height, kCaptureHeight);
+    const int outWidth = std::max(1, MulDiv(width, outHeight, height));
+    report.captureWidth = outWidth;
+    report.captureHeight = outHeight;
+
+    HDC screen = GetDC(nullptr);
+    if (screen && cache.scaled.ensure(screen, outWidth, outHeight)) {
+        SetStretchBltMode(cache.scaled.dc, HALFTONE);
+        SetBrushOrgEx(cache.scaled.dc, 0, 0, nullptr);
+        if (cache.native.ensure(screen, width, height) &&
+            PrintWindow(sky, cache.native.dc, PW_CLIENTONLY | PW_RENDERFULLCONTENT) &&
+            StretchBlt(cache.scaled.dc, 0, 0, outWidth, outHeight, cache.native.dc, 0, 0, width,
+                       height, SRCCOPY)) {
+            report.scan = scanScaled(cache.scaled);
+            report.source = "window";
+        }
+        const HWND foreground = GetForegroundWindow();
+        const bool inFront = foreground == sky || GetAncestor(foreground, GA_ROOTOWNER) == sky;
+        if (inFront && report.scan.view == InstrumentView::Unknown &&
+            StretchBlt(cache.scaled.dc, 0, 0, outWidth, outHeight, screen, origin.x, origin.y,
+                       width, height, SRCCOPY)) {
+            report.scan = scanScaled(cache.scaled);
+            report.source = "screen";
+        }
+    }
+    if (screen) {
+        ReleaseDC(nullptr, screen);
+    }
+    cache.release();
+    return report;
+}
+
 void InstrumentWatcher::run() {
     CaptureCache cache;
     std::unique_lock lock(m_mutex);

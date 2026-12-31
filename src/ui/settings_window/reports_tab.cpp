@@ -7,6 +7,7 @@
 #include "core/translator.hpp"
 #include "ui/widgets/action_button.hpp"
 #include "ui/widgets/settings_row.hpp"
+#include "ui/settings_window/settings_group.hpp"
 #include "ui/settings_window/tab_header.hpp"
 #include "ui/theme_manager.hpp"
 
@@ -71,12 +72,15 @@ ReportsTab::ReportsTab(QWidget *parent)
     m_crashList->setContentsMargins(0, 0, 0, 0);
     m_crashList->setSpacing(kRowGap);
 
+    auto *diagnosticsGroup = new SettingsGroup(tr("Diagnostics"), this);
+    diagnosticsGroup->addRow(record);
+
     auto *column = new QVBoxLayout(this);
     column->setContentsMargins(0, 0, 0, 0);
     column->setSpacing(0);
     column->addWidget(header);
     column->addSpacing(kHeaderGap);
-    column->addWidget(record);
+    column->addWidget(diagnosticsGroup);
     column->addSpacing(8);
     column->addWidget(sectionNote(tr("The report includes screenshots of Sky Auto Piano's own windows, your "
                                                  "clicks and keys, the app log, your settings, themes and window layout. "

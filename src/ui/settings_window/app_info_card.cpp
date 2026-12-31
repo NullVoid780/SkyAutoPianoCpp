@@ -15,7 +15,7 @@ namespace sky {
 namespace {
 
 constexpr int kPadding = 20;
-constexpr qreal kRadius = 16;
+constexpr qreal kRadius = 12;
 constexpr int kLogo = 64;
 constexpr int kLogoGap = 18;
 constexpr int kLineGap = 3;

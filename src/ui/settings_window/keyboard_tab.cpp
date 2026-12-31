@@ -73,6 +73,7 @@ KeyboardTab::KeyboardTab(QWidget *parent)
                                  tr("Use custom keyboard mapping instead of default layout"),
                                  m_customKeyboard, SettingCard::Variant::Normal, this);
     card->attachShadows(shadows);
+    m_card = card;
 
     auto *column = new QVBoxLayout(this);
     column->setContentsMargins(0, 0, 0, 0);
@@ -110,6 +111,20 @@ void KeyboardTab::collect(Config &config) const
         config.keyboard.keys[i] = fromQString(m_caps[i]->value());
     }
     config.keyboard.customKeyboard = m_customKeyboard->isChecked();
+}
+
+void KeyboardTab::updateModified(const Config &saved)
+{
+    if (!m_card) {
+        return;
+    }
+    bool changed = m_customKeyboard->isChecked() != saved.keyboard.customKeyboard;
+    for (std::size_t i = 0; !changed && i < m_caps.size(); ++i) {
+        if (fromQString(m_caps[i]->value()) != saved.keyboard.keys[i]) {
+            changed = true;
+        }
+    }
+    m_card->setModified(changed);
 }
 
 }  // namespace sky

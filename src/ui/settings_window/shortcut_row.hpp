@@ -14,6 +14,8 @@ class ShortcutRow final : public CardFrame {
 public:
     ShortcutRow(const QString &iconId, const QString &label, QWidget *parent = nullptr);
 
+    void setGroupCorners(bool roundTop, bool roundBottom, qreal radius);
+    void setModified(bool modified);
     ShortcutEdit *field() const { return m_field; }
 
 protected:
@@ -25,7 +27,12 @@ private:
 
     QString m_iconId;
     QLabel *m_icon;
+    QLabel *m_label = nullptr;
     ShortcutEdit *m_field;
+    bool m_roundTop = false;
+    bool m_roundBottom = false;
+    bool m_modified = false;
+    qreal m_cornerRadius = 0.0;
 };
 
 }  // namespace sky

@@ -873,6 +873,44 @@ void Application::openSettings() {
         m_mainWindow->bringToFront();
         showQuickStart();
     });
+    connect(m_settings, &SettingsWindow::testDetectionRequested, this, [this] {
+        if (!m_settings) {
+            return;
+        }
+        QPointer<SettingsWindow> settings(m_settings);
+        settings->setDetectionStatus(tr("Checking Sky window..."), true);
+        QThreadPool::globalInstance()->start([settings] {
+            const InstrumentWatcher::ScanReport report = InstrumentWatcher::probeOnce();
+            QString status;
+            if (!report.windowFound) {
+                status = tr("Sky window not found or minimized.");
+            } else if (report.scan.view == InstrumentView::Shown) {
+                status = tr("Instrument detected (%1/%2 keys, %3x%4).")
+                             .arg(report.scan.keysFound)
+                             .arg(report.scan.keysExpected)
+                             .arg(report.windowWidth)
+                             .arg(report.windowHeight);
+            } else if (report.scan.view == InstrumentView::Hidden) {
+                status = tr("Sky found (%1x%2), no instrument open (%3/%4 keys).")
+                             .arg(report.windowWidth)
+                             .arg(report.windowHeight)
+                             .arg(report.scan.keysFound)
+                             .arg(report.scan.keysExpected);
+            } else {
+                status = tr("Sky found (%1x%2), capture returned blank. Try borderless or switch to Sky.")
+                             .arg(report.windowWidth)
+                             .arg(report.windowHeight);
+            }
+            QMetaObject::invokeMethod(
+                qApp,
+                [settings, status] {
+                    if (settings) {
+                        settings->setDetectionStatus(status, false);
+                    }
+                },
+                Qt::QueuedConnection);
+        });
+    });
     connect(m_settings, &SettingsWindow::updateAvailable, this,
             [this](const VersionCheck &check) { m_updateController->offer(m_settings, check); });
     m_settings->show();

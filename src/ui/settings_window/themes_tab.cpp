@@ -14,6 +14,7 @@
 #include "platform/file_dialog.hpp"
 #include "ui/widgets/action_button.hpp"
 #include "ui/widgets/settings_row.hpp"
+#include "ui/settings_window/settings_group.hpp"
 #include "ui/settings_window/tab_header.hpp"
 #include "ui/settings_window/theme_builder.hpp"
 #include "ui/theme_manager.hpp"
@@ -146,9 +147,12 @@ ThemesTab::ThemesTab(ThemeController &themes, QWidget *parent)
                                                    "switches it."),
                                     m_modeChoice, m_gallery);
 
+    auto *appearanceGroup = new SettingsGroup(tr("Appearance"), m_gallery);
+    appearanceGroup->addRow(modeRow);
+
     galleryColumn->addWidget(header);
     galleryColumn->addSpacing(kHeaderGap);
-    galleryColumn->addWidget(modeRow);
+    galleryColumn->addWidget(appearanceGroup);
     galleryColumn->addSpacing(kGroupGap);
     galleryColumn->addWidget(builtInTitle);
     galleryColumn->addSpacing(kTitleGap);

@@ -10,11 +10,12 @@ class SaveButton final : public QAbstractButton {
     Q_OBJECT
 
 public:
-    static constexpr int kDiameter = 60;
+    static constexpr int kHeight = 44;
     static constexpr int kLift = 2;
 
     explicit SaveButton(QWidget *parent = nullptr);
 
+    QSize sizeHint() const override;
     QRectF bodyRect() const;
 
 signals:

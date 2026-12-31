@@ -260,6 +260,7 @@ add_library(sky_ui_settings STATIC
     ui/settings_window/reports_tab.cpp
     ui/settings_window/save_button.cpp
     ui/settings_window/setting_card.cpp
+    ui/settings_window/settings_group.cpp
     ui/settings_window/settings_panel.cpp
     ui/settings_window/settings_sidebar.cpp
     ui/settings_window/settings_window.cpp

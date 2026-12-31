@@ -4,6 +4,7 @@
 #include <QVBoxLayout>
 
 #include "core/translator.hpp"
+#include "ui/settings_window/settings_group.hpp"
 #include "ui/settings_window/tab_header.hpp"
 #include "ui/theme_manager.hpp"
 #include "ui/widgets/action_button.hpp"
@@ -17,7 +18,7 @@ namespace sky {
 namespace {
 
 constexpr int kHeaderGap = 20;
-constexpr int kRowGap = 12;
+constexpr int kGroupGap = 22;
 
 const char *languageName(const char *code) {
     const QLatin1String id(code);
@@ -58,28 +59,34 @@ GeneralTab::GeneralTab(QWidget *parent)
     m_playbackMode->addOption(tr("Strict"), tr("Most accurate timing, uses more CPU"));
     m_playbackMode->setAccessibleName(tr("Playback Mode"));
 
-    auto *autoSave = new SettingsRow(QStringLiteral("save"), tr("Auto Save Settings"),
-                                     tr("Save your changes by itself when you close Settings."),
-                                     m_autoSave, this);
-    auto *minimize =
+    m_autoSaveRow = new SettingsRow(QStringLiteral("save"), tr("Auto Save Settings"),
+                                    tr("Save your changes by itself when you close Settings."),
+                                    m_autoSave, this);
+    m_minimizeRow =
         new SettingsRow(QStringLiteral("dash-lg"), tr("Minimize on Play"),
                         tr("Minimize the window when playback starts."), m_minimizeOnPlay, this);
-    auto *pause =
+    m_pauseRow =
         new SettingsRow(QStringLiteral("pause-fill"), tr("Pause When Sky Isn't in Front"),
                         tr("Wait for the game before playing, and pause if you switch to another "
                            "window so keys never type into it."),
                         m_pauseWhenUnfocused, this);
-    auto *instrument = new SettingsRow(
+    m_instrumentRow = new SettingsRow(
         QStringLiteral("music-note-list"), tr("Pause When the Instrument Is Closed"),
         tr("Only press keys while the instrument is open in Sky. Opening chat or a menu pauses "
            "the song, and it carries on when the instrument is back."),
         m_pauseWhenInstrumentClosed, this);
-    auto *miniPlayer = new SettingsRow(
+    m_testDetection =
+        new ActionButton(ActionButton::Kind::Subtle, QStringLiteral("eye"), tr("Test"), this);
+    m_detectionRow = new SettingsRow(
+        QStringLiteral("info-circle"), tr("Instrument Detection"),
+        tr("Switch to Sky with an instrument open, or click Test to check right now."),
+        m_testDetection, this);
+    m_miniPlayerRow = new SettingsRow(
         QStringLiteral("play-circle"), tr("Floating Mini Player"),
         tr("Keep a small player above other windows while a song is picked. It never takes "
            "keyboard focus from Sky."),
         m_miniPlayer, this);
-    auto *mode =
+    m_modeRow =
         new SettingsRow(QStringLiteral("music-note-beamed"), tr("Playback Mode"),
                         tr("Choose how notes are timed while a song plays."), m_playbackMode, this);
     m_language->addOption(tr("Follow Windows"), tr("Use the same language as Windows"));
@@ -98,23 +105,42 @@ GeneralTab::GeneralTab(QWidget *parent)
         new SettingsRow(QStringLiteral("lightbulb"), tr("Quick Start"),
                         tr("Go through the first-time setup again."), quickStartButton, this);
 
+    auto *appGroup = new SettingsGroup(tr("Application"), this);
+    appGroup->addRows({languageRow, m_autoSaveRow, m_minimizeRow, m_miniPlayerRow});
+
+    auto *playbackGroup = new SettingsGroup(tr("Playback"), this);
+    playbackGroup->addRows({m_modeRow, m_pauseRow, m_instrumentRow, m_detectionRow});
+
+    auto *setupGroup = new SettingsGroup(tr("Setup"), this);
+    setupGroup->addRow(quickStart);
+
     auto *column = new QVBoxLayout(this);
     column->setContentsMargins(0, 0, 0, 0);
     column->setSpacing(0);
     column->addWidget(header);
     column->addSpacing(kHeaderGap);
-    for (SettingsRow *row : {languageRow, autoSave, minimize, miniPlayer, pause, instrument, mode, quickStart}) {
-        column->addWidget(row);
-        if (row != quickStart) {
-            column->addSpacing(kRowGap);
-        }
-    }
+    column->addWidget(appGroup);
+    column->addSpacing(kGroupGap);
+    column->addWidget(playbackGroup);
+    column->addSpacing(kGroupGap);
+    column->addWidget(setupGroup);
     column->addStretch();
 
     connect(importButton, &QAbstractButton::clicked, this, &GeneralTab::importRequested);
     connect(exportButton, &QAbstractButton::clicked, this, &GeneralTab::exportRequested);
     connect(quickStartButton, &QAbstractButton::clicked, this, &GeneralTab::quickStartRequested);
+    connect(m_testDetection, &QAbstractButton::clicked, this, &GeneralTab::testDetectionRequested);
     connect(m_language, &SelectBox::currentIndexChanged, this, &GeneralTab::onLanguageChanged);
+}
+
+void GeneralTab::setDetectionStatus(const QString &status, bool busy)
+{
+    if (m_detectionRow) {
+        m_detectionRow->setDescription(status);
+    }
+    if (m_testDetection) {
+        m_testDetection->setBusy(busy, tr("Checking..."));
+    }
 }
 
 void GeneralTab::setLegacyCleanup(const QString &, const QString &, bool, bool, bool) {}
@@ -170,6 +196,18 @@ void GeneralTab::collect(Config &config) const {
     config.panel.miniPlayer = m_miniPlayer->isChecked();
     config.panel.playbackMode =
         m_playbackMode->currentIndex() == 1 ? PlaybackMode::Strict : PlaybackMode::Lite;
+}
+
+void GeneralTab::updateModified(const Config &saved) {
+    const PlaybackMode mode =
+        m_playbackMode->currentIndex() == 1 ? PlaybackMode::Strict : PlaybackMode::Lite;
+    m_autoSaveRow->setModified(m_autoSave->isChecked() != saved.panel.autoSave);
+    m_minimizeRow->setModified(m_minimizeOnPlay->isChecked() != saved.panel.minimizeOnPlay);
+    m_miniPlayerRow->setModified(m_miniPlayer->isChecked() != saved.panel.miniPlayer);
+    m_modeRow->setModified(mode != saved.panel.playbackMode);
+    m_pauseRow->setModified(m_pauseWhenUnfocused->isChecked() != saved.panel.pauseWhenUnfocused);
+    m_instrumentRow->setModified(m_pauseWhenInstrumentClosed->isChecked() !=
+                                 saved.panel.pauseWhenInstrumentClosed);
 }
 
 }  // namespace sky

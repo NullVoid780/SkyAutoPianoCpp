@@ -5,6 +5,7 @@
 #include "core/translator.hpp"
 #include "ui/widgets/action_button.hpp"
 #include "ui/widgets/settings_row.hpp"
+#include "ui/settings_window/settings_group.hpp"
 #include "ui/settings_window/tab_header.hpp"
 #include "ui/theme_manager.hpp"
 #include "ui/widgets/toggle_switch.hpp"
@@ -14,8 +15,7 @@ namespace sky {
 namespace {
 
 constexpr int kHeaderGap = 20;
-constexpr int kOverviewGap = 16;
-constexpr int kRowGap = 12;
+constexpr int kGroupGap = 22;
 
 }  // namespace
 
@@ -23,15 +23,15 @@ UpdatesTab::UpdatesTab(const QString &currentVersion, QWidget *parent)
     : QWidget(parent),
       m_overview(new UpdateOverviewCard(currentVersion, this)),
       m_automatic(new ToggleSwitch(this)),
-      m_check(new ActionButton(ActionButton::Kind::Subtle, QStringLiteral("play-fill"), tr("Check Now"), this))
+      m_check(new ActionButton(ActionButton::Kind::Primary, QStringLiteral("play-fill"), tr("Check Now"), this))
 {
     auto *header = new TabHeader(QStringLiteral("update"), [] { return currentTheme().settings.navIconRefresh; },
                                  tr("Updates"),
                                  tr("Manage application updates and version information"), this);
 
-    auto *automatic = new SettingsRow(QStringLiteral("lightning"), tr("Automatic Updates"),
-                                      tr("Automatically check for updates when the app starts."),
-                                      m_automatic, this);
+    m_automaticRow = new SettingsRow(QStringLiteral("lightning"), tr("Automatic Updates"),
+                                     tr("Automatically check for updates when the app starts."),
+                                     m_automatic, this);
     auto *check = new SettingsRow(QStringLiteral("update"), tr("Check for Updates"),
                                   tr("Manually check for new updates."), m_check, this);
     auto *whatsNewButton = new ActionButton(ActionButton::Kind::Subtle, QStringLiteral("list"), tr("Show"));
@@ -45,20 +45,22 @@ UpdatesTab::UpdatesTab(const QString &currentVersion, QWidget *parent)
     community->setIconTile([] { return currentTheme().settings.discordFill; },
                            [] { return currentTheme().accent.white; });
 
+    auto *updatesGroup = new SettingsGroup(tr("Updates"), this);
+    updatesGroup->addRows({m_automaticRow, check, whatsNew});
+
+    auto *supportGroup = new SettingsGroup(tr("Support"), this);
+    supportGroup->addRow(community);
+
     auto *column = new QVBoxLayout(this);
     column->setContentsMargins(0, 0, 0, 0);
     column->setSpacing(0);
     column->addWidget(header);
     column->addSpacing(kHeaderGap);
     column->addWidget(m_overview);
-    column->addSpacing(kOverviewGap);
-    column->addWidget(automatic);
-    column->addSpacing(kRowGap);
-    column->addWidget(check);
-    column->addSpacing(kRowGap);
-    column->addWidget(whatsNew);
-    column->addSpacing(kRowGap);
-    column->addWidget(community);
+    column->addSpacing(kGroupGap);
+    column->addWidget(updatesGroup);
+    column->addSpacing(kGroupGap);
+    column->addWidget(supportGroup);
     column->addStretch();
 
     connect(m_automatic, &QAbstractButton::toggled, this, [this](bool on) { emit blockUpdatesToggled(!on); });
@@ -79,6 +81,13 @@ void UpdatesTab::load(const Config &config)
 void UpdatesTab::collect(Config &config) const
 {
     config.update.blockUpdate = !m_automatic->isChecked();
+}
+
+void UpdatesTab::updateModified(const Config &saved)
+{
+    if (m_automaticRow) {
+        m_automaticRow->setModified(!m_automatic->isChecked() != saved.update.blockUpdate);
+    }
 }
 
 void UpdatesTab::setBlockUpdates(bool blocked)

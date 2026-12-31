@@ -90,11 +90,12 @@ struct Canvas {
     }
 
     void drawSkyKey(double cx, double cy, double step, Glyph glyph, double strokeR = 0.97,
-                    double strokeG = 0.92, double strokeB = 0.90) {
+                    double strokeG = 0.92, double strokeB = 0.90, double iconScale = 1.0,
+                    bool withCenterLetter = false) {
         const double half = 0.41 * step;
-        const double ringR = 0.245 * step;
-        const double diamR = 0.335 * step;
-        const double stroke = std::max(1.2, 0.018 * step);
+        const double ringR = 0.245 * step * iconScale;
+        const double diamR = 0.335 * step * iconScale;
+        const double stroke = std::max(1.2, 0.018 * step * iconScale);
         for (int y = static_cast<int>(cy - half); y <= static_cast<int>(cy + half); ++y) {
             for (int x = static_cast<int>(cx - half); x <= static_cast<int>(cx + half); ++x) {
                 const double dx = x - cx;
@@ -111,6 +112,11 @@ struct Canvas {
                 if (glyph == Glyph::Squished) {
                     const double el = std::hypot(dx * 3.5, dy);
                     onStroke = std::abs(el - ringR) <= stroke;
+                }
+                if (withCenterLetter && eu <= 0.36 * ringR) {
+                    // Simulate a bright keyboard legend ('Y', 'H', 'K', etc.) centered in the key.
+                    onStroke = onStroke || (std::abs(dx) <= 0.10 * ringR) ||
+                               (std::abs(dy) <= 0.10 * ringR && dy < 0.0);
                 }
                 if (onStroke) {
                     set(x, y, strokeR, strokeG, strokeB);
@@ -208,6 +214,26 @@ TEST_CASE("the instrument is found across aspect ratios and window sizes", "[ins
         CHECK(scan.view == sky::InstrumentView::Shown);
         CHECK(scan.keysFound >= sky::kInstrumentKeysNeeded);
     }
+}
+
+TEST_CASE("the PC 3x5 layout with small icons and center key letters is found", "[instrument]") {
+    Canvas canvas(1028, 540, 0.45);
+    const double stepX = 540 * 0.190;
+    const double stepY = 540 * 0.198;
+    const double centerX = 514.0;
+    const double topRowY = 540 * 0.170;
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 5; ++c) {
+            const int slot = (r * 5 + c) % 7;
+            const Glyph glyph = slot == 0 ? Glyph::Both : (slot % 2 == 1 ? Glyph::Diamond : Glyph::Circle);
+            canvas.drawSkyKey(centerX + (c - 2) * stepX, topRowY + r * stepY, stepY, glyph, 0.97,
+                              0.92, 0.90, 0.54, true);
+        }
+    }
+    const sky::InstrumentScan scan = canvas.scan();
+    CHECK(scan.view == sky::InstrumentView::Shown);
+    CHECK(scan.keysExpected == sky::kInstrumentKeyCount);
+    CHECK(scan.keysFound == sky::kInstrumentKeyCount);
 }
 
 TEST_CASE("the instrument is found under Night Light warm tint and bright snow", "[instrument]") {

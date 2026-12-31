@@ -12,11 +12,11 @@ namespace sky {
 namespace {
 
 constexpr int kMinFrameDim = 200;
-constexpr int kWorkMaxHeight = 300;
+constexpr int kWorkMaxHeight = 360;
 constexpr double kMinContrast = 4.0;
-constexpr int kMaxCandidatesPerScale = 160;
-constexpr int kScaleSteps = 14;
-constexpr int kTopVoteBins = 5;
+constexpr int kRadiusSteps = 10;
+constexpr int kRingSamples = 24;
+constexpr double kPi = 3.14159265358979323846;
 
 struct LayoutSpec {
     int rows = 0;
@@ -29,11 +29,76 @@ constexpr std::array<LayoutSpec, 2> kLayouts = {{
     {2, 4, kInstrumentSmallKeysNeeded},
 }};
 
-constexpr std::array<double, 3> kLegacyRowCenters = {0.180, 0.378, 0.576};
-constexpr int kLegacyColumns = 5;
-constexpr double kLegacyColumnStep = 0.178;
+struct GrayImage {
+    int width = 0;
+    int height = 0;
+    std::vector<float> pixels;
+};
 
-struct GridCandidate {
+struct IntegralDouble {
+    int width = 0;
+    int height = 0;
+    int stride = 0;
+    std::vector<double> data;
+
+    double sum(int x0, int y0, int x1, int y1) const {
+        x0 = std::clamp(x0, 0, width);
+        y0 = std::clamp(y0, 0, height);
+        x1 = std::clamp(x1, 0, width);
+        y1 = std::clamp(y1, 0, height);
+        if (x1 <= x0 || y1 <= y0) {
+            return 0.0;
+        }
+        return data[static_cast<std::size_t>(y1) * stride + x1] -
+               data[static_cast<std::size_t>(y0) * stride + x1] -
+               data[static_cast<std::size_t>(y1) * stride + x0] +
+               data[static_cast<std::size_t>(y0) * stride + x0];
+    }
+};
+
+struct IntegralInt {
+    int width = 0;
+    int height = 0;
+    int stride = 0;
+    std::vector<int> data;
+
+    int sum(int x0, int y0, int x1, int y1) const {
+        x0 = std::clamp(x0, 0, width);
+        y0 = std::clamp(y0, 0, height);
+        x1 = std::clamp(x1, 0, width);
+        y1 = std::clamp(y1, 0, height);
+        if (x1 <= x0 || y1 <= y0) {
+            return 0;
+        }
+        return data[static_cast<std::size_t>(y1) * stride + x1] -
+               data[static_cast<std::size_t>(y0) * stride + x1] -
+               data[static_cast<std::size_t>(y1) * stride + x0] +
+               data[static_cast<std::size_t>(y0) * stride + x0];
+    }
+};
+
+struct SampleOffsets {
+    std::array<int, kRingSamples> cx{};
+    std::array<int, kRingSamples> cy{};
+    std::array<int, kRingSamples> dx{};
+    std::array<int, kRingSamples> dy{};
+    std::array<int, kRingSamples> mx{};
+    std::array<int, kRingSamples> my{};
+    std::array<int, kRingSamples> ox{};
+    std::array<int, kRingSamples> oy{};
+    std::array<int, 4> kx{};
+    std::array<int, 4> ky{};
+    int margin = 0;
+};
+
+struct KeyDetection {
+    float x = 0.0F;
+    float y = 0.0F;
+    float r = 0.0F;
+    float score = 0.0F;
+};
+
+struct GridMatch {
     int found = 0;
     int expected = kInstrumentKeyCount;
     int needed = kInstrumentKeysNeeded;
@@ -41,18 +106,6 @@ struct GridCandidate {
     double stepY = 0.0;
     double centerX = 0.0;
     double topRowY = 0.0;
-};
-
-struct PointScore {
-    int x = 0;
-    int y = 0;
-    float score = 0.0F;
-};
-
-struct GrayImage {
-    int width = 0;
-    int height = 0;
-    std::vector<float> pixels;
 };
 
 float lumaAt(const InstrumentFrame &frame, int x, int y) {
@@ -125,30 +178,8 @@ GrayImage buildGray(const InstrumentFrame &frame, int maxHeight) {
     return out;
 }
 
-template <typename T>
-struct IntegralImage {
-    int width = 0;
-    int height = 0;
-    int stride = 0;
-    std::vector<T> data;
-
-    T sum(int x0, int y0, int x1, int y1) const {
-        x0 = std::clamp(x0, 0, width);
-        y0 = std::clamp(y0, 0, height);
-        x1 = std::clamp(x1, 0, width);
-        y1 = std::clamp(y1, 0, height);
-        if (x1 <= x0 || y1 <= y0) {
-            return T{0};
-        }
-        return data[static_cast<std::size_t>(y1) * stride + x1] -
-               data[static_cast<std::size_t>(y0) * stride + x1] -
-               data[static_cast<std::size_t>(y1) * stride + x0] +
-               data[static_cast<std::size_t>(y0) * stride + x0];
-    }
-};
-
-IntegralImage<double> buildIntegral(const GrayImage &img) {
-    IntegralImage<double> ii;
+IntegralDouble buildIntegral(const GrayImage &img) {
+    IntegralDouble ii;
     ii.width = img.width;
     ii.height = img.height;
     ii.stride = img.width + 1;
@@ -166,234 +197,299 @@ IntegralImage<double> buildIntegral(const GrayImage &img) {
     return ii;
 }
 
-IntegralImage<int> buildStrokeIntegral(const GrayImage &img, const IntegralImage<double> &lumaIi) {
-    const int br = std::max(3, static_cast<int>(std::lround(0.025 * img.height)));
-    IntegralImage<int> sii;
-    sii.width = img.width;
-    sii.height = img.height;
-    sii.stride = img.width + 1;
-    sii.data.assign(static_cast<std::size_t>(sii.height + 1) * sii.stride, 0);
-    for (int y = 0; y < img.height; ++y) {
-        const int y0 = std::max(0, y - br);
-        const int y1 = std::min(img.height, y + br + 1);
-        int rowSum = 0;
-        const float *src = img.pixels.data() + static_cast<std::ptrdiff_t>(y) * img.width;
-        const int *prev = sii.data.data() + static_cast<std::ptrdiff_t>(y) * sii.stride;
-        int *curr = sii.data.data() + static_cast<std::ptrdiff_t>(y + 1) * sii.stride;
-        for (int x = 0; x < img.width; ++x) {
-            const int x0 = std::max(0, x - br);
-            const int x1 = std::min(img.width, x + br + 1);
-            const double area = static_cast<double>((x1 - x0) * (y1 - y0));
-            const float mean = static_cast<float>(lumaIi.sum(x0, y0, x1, y1) / area);
-            const float thr = std::clamp((255.0F - mean) * 0.22F, 8.0F, 26.0F);
-            rowSum += (src[x] - mean > thr) ? 1 : 0;
-            curr[x + 1] = prev[x + 1] + rowSum;
-        }
+SampleOffsets makeOffsets(double r) {
+    SampleOffsets o;
+    const double d = 1.41421356 * r;
+    int maxOff = 0;
+    for (int i = 0; i < kRingSamples; ++i) {
+        const double theta = (2.0 * kPi * i) / kRingSamples;
+        const double ct = std::cos(theta);
+        const double st = std::sin(theta);
+        const double l1 = std::abs(ct) + std::abs(st);
+        o.cx[i] = static_cast<int>(std::lround(r * ct));
+        o.cy[i] = static_cast<int>(std::lround(r * st));
+        o.dx[i] = static_cast<int>(std::lround((ct / l1) * d));
+        o.dy[i] = static_cast<int>(std::lround((st / l1) * d));
+        o.mx[i] = static_cast<int>(std::lround(0.65 * r * ct));
+        o.my[i] = static_cast<int>(std::lround(0.65 * r * st));
+        o.ox[i] = static_cast<int>(std::lround(1.58 * r * ct));
+        o.oy[i] = static_cast<int>(std::lround(1.58 * r * st));
+        maxOff = std::max({maxOff, std::abs(o.ox[i]), std::abs(o.oy[i]), std::abs(o.dx[i]),
+                           std::abs(o.dy[i])});
     }
-    return sii;
+    const int k = static_cast<int>(std::lround(1.02 * r));
+    o.kx = {-k, k, -k, k};
+    o.ky = {-k, -k, k, k};
+    maxOff = std::max(maxOff, k);
+    o.margin = maxOff + 2;
+    return o;
 }
 
-bool verifyKey(const InstrumentFrame &frame, double cx, double cy, double keyScale,
-               std::vector<std::uint8_t> &lumas) {
-    const int half = static_cast<int>(std::lround(0.37 * keyScale));
-    const int icx = static_cast<int>(std::lround(cx));
-    const int icy = static_cast<int>(std::lround(cy));
-    const int x0 = icx - half;
-    const int x1 = icx + half;
-    const int y0 = icy - half;
-    const int y1 = icy + half;
-    if (half < 8 || x0 < 0 || y0 < 0 || x1 >= frame.width || y1 >= frame.height) {
-        return false;
+float scoreKeyIcon(const GrayImage &img, const std::vector<std::uint8_t> &stroke,
+                   const std::vector<std::uint8_t> &dilated, int w, int h, int x, int y,
+                   const SampleOffsets &o) {
+    if (x - o.margin < 0 || y - o.margin < 0 || x + o.margin >= w || y + o.margin >= h) {
+        return -1.0F;
     }
-    const int cols = x1 - x0 + 1;
-    lumas.clear();
-    lumas.reserve(static_cast<std::size_t>(cols) * (y1 - y0 + 1));
-    std::array<int, 256> hist{};
-    for (int y = y0; y <= y1; ++y) {
-        const std::uint8_t *row = frame.bgra + static_cast<std::ptrdiff_t>(y) * frame.stride +
-                                  static_cast<std::ptrdiff_t>(x0) * 4;
-        for (int x = 0; x < cols; ++x) {
-            const std::uint8_t *p = row + x * 4;
-            const auto lum = static_cast<std::uint8_t>((77U * p[2] + 150U * p[1] + 29U * p[0]) >> 8U);
-            lumas.push_back(lum);
-            ++hist[lum];
-        }
+
+    int moatHits = 0;
+    float moatLuma = 0.0F;
+    for (int i = 0; i < kRingSamples; ++i) {
+        const auto idx = static_cast<std::size_t>(y + o.my[i]) * w + (x + o.mx[i]);
+        moatHits += stroke[idx];
+        moatLuma += img.pixels[idx];
     }
-    const std::size_t total = lumas.size();
-    const std::size_t midTarget = total / 2;
-    const std::size_t p98Target = (total * 98) / 100;
-    std::size_t acc = 0;
-    int medianInt = 0;
-    int p98Int = 0;
-    bool gotMedian = false;
-    for (int v = 0; v < 256; ++v) {
-        acc += static_cast<std::size_t>(hist[v]);
-        if (!gotMedian && acc > midTarget) {
-            medianInt = v;
-            gotMedian = true;
+    const float moatFill = static_cast<float>(moatHits) / kRingSamples;
+    if (moatFill > 0.17F) {
+        return -1.0F;
+    }
+
+    std::array<int, 4> cQuad{};
+    std::array<int, 4> dQuad{};
+    int cTotal = 0;
+    int dTotal = 0;
+    for (int i = 0; i < kRingSamples; ++i) {
+        const int q = i / (kRingSamples / 4);
+        const int ch = dilated[static_cast<std::size_t>(y + o.cy[i]) * w + (x + o.cx[i])];
+        const int dh = dilated[static_cast<std::size_t>(y + o.dy[i]) * w + (x + o.dx[i])];
+        cTotal += ch;
+        dTotal += dh;
+        cQuad[q] += ch;
+        dQuad[q] += dh;
+    }
+
+    const int qMinC = std::min({cQuad[0], cQuad[1], cQuad[2], cQuad[3]});
+    const int qMinD = std::min({dQuad[0], dQuad[1], dQuad[2], dQuad[3]});
+    const float cFill = static_cast<float>(cTotal) / kRingSamples;
+    const float dFill = static_cast<float>(dTotal) / kRingSamples;
+    const bool circleOk = cFill >= 0.70F && qMinC >= 3;
+    const bool diamOk = dFill >= 0.70F && qMinD >= 3;
+    if (!circleOk && !diamOk) {
+        return -1.0F;
+    }
+
+    const float bestFill = std::max(circleOk ? cFill : 0.0F, diamOk ? dFill : 0.0F);
+    if (bestFill < moatFill + 0.45F) {
+        return -1.0F;
+    }
+
+    int cornerHits = 0;
+    for (int i = 0; i < 4; ++i) {
+        cornerHits += stroke[static_cast<std::size_t>(y + o.ky[i]) * w + (x + o.kx[i])];
+    }
+    if (cornerHits > 2) {
+        return -1.0F;
+    }
+
+    int outerHits = 0;
+    float outerLuma = 0.0F;
+    for (int i = 0; i < kRingSamples; ++i) {
+        const auto idx = static_cast<std::size_t>(y + o.oy[i]) * w + (x + o.ox[i]);
+        outerHits += stroke[idx];
+        outerLuma += img.pixels[idx];
+    }
+    const float outerFill = static_cast<float>(outerHits) / kRingSamples;
+    if (outerFill > 0.34F) {
+        return -1.0F;
+    }
+
+
+    const float meanMoat = moatLuma / kRingSamples;
+    const float meanOuter = outerLuma / kRingSamples;
+    if (meanMoat - meanOuter > 30.0F) {
+        return -1.0F;
+    }
+
+    return bestFill - moatFill - 0.35F * outerFill - 0.05F * static_cast<float>(cornerHits);
+}
+
+
+GridMatch matchBestGrid(const std::vector<KeyDetection> &keys, int workW, int workH) {
+    GridMatch best{};
+    const int n = static_cast<int>(keys.size());
+    if (n < kInstrumentSmallKeysNeeded) {
+        return best;
+    }
+
+    std::vector<int> indices;
+    indices.reserve(n);
+    std::vector<float> stepXs;
+    std::vector<float> stepYs;
+    std::vector<std::uint8_t> used;
+
+    for (int seed = 0; seed < n; ++seed) {
+        const float rRef = keys[seed].r;
+        indices.clear();
+        for (int i = 0; i < n; ++i) {
+            const float ratio = keys[i].r / rRef;
+            if (ratio >= 0.72F && ratio <= 1.38F) {
+                indices.push_back(i);
+            }
         }
-        if (acc > p98Target) {
-            p98Int = v;
+        const int m = static_cast<int>(indices.size());
+        if (m < kInstrumentSmallKeysNeeded) {
+            continue;
+        }
+
+        const float tol = std::max(5.0F, 0.72F * rRef);
+        const float minStep = 2.1F * rRef;
+        const float maxStep = std::min(0.28F * static_cast<float>(workH), 10.5F * rRef);
+
+        stepXs.clear();
+        stepYs.clear();
+        for (int a = 0; a < m; ++a) {
+            const KeyDetection &ka = keys[indices[a]];
+            for (int b = a + 1; b < m; ++b) {
+                const KeyDetection &kb = keys[indices[b]];
+                const float dx = std::abs(ka.x - kb.x);
+                const float dy = std::abs(ka.y - kb.y);
+                if (dy <= tol && dx >= minStep && dx <= maxStep) {
+                    stepXs.push_back(dx);
+                }
+                if (dx <= tol && dy >= minStep && dy <= maxStep) {
+                    stepYs.push_back(dy);
+                }
+            }
+        }
+        if (stepXs.empty() || stepYs.empty()) {
+            continue;
+        }
+
+        const auto extractSteps = [&](std::vector<float> &raw) {
+            std::sort(raw.begin(), raw.end());
+            std::vector<std::pair<int, float>> peaks;
+            std::size_t i = 0;
+            while (i < raw.size()) {
+                std::size_t j = i + 1;
+                double sum = raw[i];
+                while (j < raw.size() && raw[j] - raw[i] <= tol) {
+                    sum += raw[j];
+                    ++j;
+                }
+                const int count = static_cast<int>(j - i);
+                if (count >= 2) {
+                    peaks.emplace_back(count, static_cast<float>(sum / count));
+                }
+                i = j;
+            }
+            std::sort(peaks.begin(), peaks.end(),
+                      [](const auto &a, const auto &b) { return a.first > b.first; });
+            if (peaks.size() > 4) {
+                peaks.resize(4);
+            }
+            return peaks;
+        };
+
+        const auto candX = extractSteps(stepXs);
+        const auto candY = extractSteps(stepYs);
+        if (candX.empty() || candY.empty()) {
+            continue;
+        }
+
+        used.assign(static_cast<std::size_t>(m), 0);
+        for (const auto &[cxCount, stepX] : candX) {
+            (void)cxCount;
+            for (const auto &[cyCount, stepY] : candY) {
+                (void)cyCount;
+                const float aspect = stepX / stepY;
+                if (aspect < 0.78F || aspect > 1.32F) {
+                    continue;
+                }
+                for (const LayoutSpec &layout : kLayouts) {
+                    const int expected = layout.rows * layout.cols;
+                    for (int ai = 0; ai < m; ++ai) {
+                        const KeyDetection &anchor = keys[indices[ai]];
+                        for (int ar = 0; ar < layout.rows; ++ar) {
+                            const double topY = anchor.y - ar * stepY;
+                            if (topY < 0.0 ||
+                                topY + (layout.rows - 1) * stepY >= workH) {
+                                continue;
+                            }
+                            for (int ac = 0; ac < layout.cols; ++ac) {
+                                const double centerX =
+                                    anchor.x - (ac - (layout.cols - 1) * 0.5) * stepX;
+                                if (centerX - (layout.cols - 1) * 0.5 * stepX < 0.0 ||
+                                    centerX + (layout.cols - 1) * 0.5 * stepX >= workW) {
+                                    continue;
+                                }
+
+                                int matched = 0;
+                                double sumDx = 0.0;
+                                double sumDy = 0.0;
+                                int occupiedRows = 0;
+                                int occupiedCols = 0;
+                                std::fill(used.begin(), used.end(), 0);
+                                for (int r = 0; r < layout.rows; ++r) {
+                                    const double gy = topY + r * stepY;
+                                    for (int c = 0; c < layout.cols; ++c) {
+                                        const double gx =
+                                            centerX + (c - (layout.cols - 1) * 0.5) * stepX;
+                                        int bestIdx = -1;
+                                        float bestD2 = tol * tol;
+                                        for (int k = 0; k < m; ++k) {
+                                            if (used[k]) {
+                                                continue;
+                                            }
+                                            const KeyDetection &kd = keys[indices[k]];
+                                            const float ex = static_cast<float>(kd.x - gx);
+                                            const float ey = static_cast<float>(kd.y - gy);
+                                            const float d2 = ex * ex + ey * ey;
+                                            if (d2 <= bestD2) {
+                                                bestD2 = d2;
+                                                bestIdx = k;
+                                            }
+                                        }
+                                        if (bestIdx >= 0) {
+                                            used[bestIdx] = 1;
+                                            ++matched;
+                                            occupiedRows |= (1 << r);
+                                            occupiedCols |= (1 << c);
+                                            sumDx += keys[indices[bestIdx]].x - gx;
+                                            sumDy += keys[indices[bestIdx]].y - gy;
+                                        }
+                                    }
+                                }
+
+                                int rowSpan = 0;
+                                for (int r = 0; r < layout.rows; ++r) {
+                                    rowSpan += (occupiedRows >> r) & 1;
+                                }
+                                int colSpan = 0;
+                                for (int c = 0; c < layout.cols; ++c) {
+                                    colSpan += (occupiedCols >> c) & 1;
+                                }
+                                if (rowSpan < 2 || colSpan < 3) {
+                                    continue;
+                                }
+
+                                const bool curPass = matched >= layout.needed;
+                                const bool bestPass = best.found >= best.needed;
+                                const bool better =
+                                    (curPass && !bestPass) ||
+                                    (curPass == bestPass &&
+                                     (matched > best.found ||
+                                      (matched == best.found && expected > best.expected)));
+                                if (better) {
+                                    best.found = matched;
+                                    best.expected = expected;
+                                    best.needed = layout.needed;
+                                    best.stepX = stepX;
+                                    best.stepY = stepY;
+                                    best.centerX = centerX + sumDx / std::max(1, matched);
+                                    best.topRowY = topY + sumDy / std::max(1, matched);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (best.found >= best.expected - 1 && best.expected == kInstrumentKeyCount) {
             break;
         }
     }
-    const float median = static_cast<float>(medianInt);
-    const float p98 = static_cast<float>(p98Int);
-
-    // Adaptive luminance threshold capped below 255 so bright/snowy scenes still pass.
-    // Uses luminance only (no hard saturation gate) so Night Light / warm tints pass.
-    const float diffCap = std::clamp(255.0F - median, 12.0F, 65.0F);
-    if (p98 - median < std::max(16.0F, 0.30F * diffCap)) {
-        return false;
-    }
-    const int threshold = static_cast<int>(median + 0.42F * diffCap);
-    const double invScale = 1.0 / keyScale;
-
-    int innerTotal = 0;
-    int innerStroke = 0;
-    int cornerTotal = 0;
-    int cornerStroke = 0;
-    int ringTotal = 0;
-    int ringStroke = 0;
-    int diamTotal = 0;
-    int diamStroke = 0;
-    std::array<int, 4> ringQuadTotal{};
-    std::array<int, 4> ringQuadStroke{};
-    std::array<int, 4> diamQuadTotal{};
-    std::array<int, 4> diamQuadStroke{};
-
-    std::size_t idx = 0;
-    for (int y = y0; y <= y1; ++y) {
-        const double dy = y - cy;
-        const double uy = std::abs(dy) * invScale;
-        const double uy2 = uy * uy;
-        const int qy = dy > 0.0 ? 2 : 0;
-        for (int x = x0; x <= x1; ++x, ++idx) {
-            const double dx = x - cx;
-            const double ux = std::abs(dx) * invScale;
-            const double eu2 = ux * ux + uy2;
-            const double l1 = ux + uy;
-            const int stroke = lumas[idx] > threshold ? 1 : 0;
-            const int q = qy + (dx > 0.0 ? 1 : 0);
-            const bool hasSide = dx != 0.0 && dy != 0.0;
-
-            if (eu2 < 0.0121) {  // 0.11^2
-                ++innerTotal;
-                innerStroke += stroke;
-            }
-            if (ux >= 0.22 && uy >= 0.22 && ux <= 0.35 && uy <= 0.35) {
-                ++cornerTotal;
-                cornerStroke += stroke;
-            }
-            if (eu2 >= 0.0196 && eu2 <= 0.0900) {  // 0.14^2 .. 0.30^2
-                ++ringTotal;
-                ringStroke += stroke;
-                if (hasSide) {
-                    ++ringQuadTotal[q];
-                    ringQuadStroke[q] += stroke;
-                }
-            }
-            if (l1 >= 0.24 && l1 <= 0.37) {
-                ++diamTotal;
-                diamStroke += stroke;
-                if (hasSide) {
-                    ++diamQuadTotal[q];
-                    diamQuadStroke[q] += stroke;
-                }
-            }
-        }
-    }
-    if (innerTotal == 0 || ringTotal == 0 || diamTotal == 0) {
-        return false;
-    }
-    const double innerFill = static_cast<double>(innerStroke) / innerTotal;
-    const double cornerFill =
-        cornerTotal == 0 ? 0.0 : static_cast<double>(cornerStroke) / cornerTotal;
-    const double ringFill = static_cast<double>(ringStroke) / ringTotal;
-    const double diamFill = static_cast<double>(diamStroke) / diamTotal;
-    const bool useRing = ringFill >= diamFill;
-    const double bestFill = useRing ? ringFill : diamFill;
-
-    if (bestFill < 0.08 || bestFill > 0.78) {
-        return false;
-    }
-    if (innerFill > 0.10 || bestFill < 3.0 * innerFill + 0.04) {
-        return false;
-    }
-    if (cornerFill > 0.18 || bestFill < 1.8 * cornerFill + 0.04) {
-        return false;
-    }
-    const auto &qTotal = useRing ? ringQuadTotal : diamQuadTotal;
-    const auto &qStroke = useRing ? ringQuadStroke : diamQuadStroke;
-    for (int q = 0; q < 4; ++q) {
-        if (qTotal[q] == 0 || static_cast<double>(qStroke[q]) / qTotal[q] < 0.04) {
-            return false;
-        }
-    }
-    return true;
+    return best;
 }
-
-int countGridKeys(const InstrumentFrame &frame, const LayoutSpec &layout, double centerX,
-                  double topRowY, double stepX, double stepY, double keyScale,
-                  std::vector<std::uint8_t> &lumas, int minTarget = 0) {
-    int found = 0;
-    int remaining = layout.rows * layout.cols;
-    for (int r = 0; r < layout.rows; ++r) {
-        const double cy = topRowY + r * stepY;
-        for (int c = 0; c < layout.cols; ++c) {
-            const double cx = centerX + (c - (layout.cols - 1) * 0.5) * stepX;
-            found += verifyKey(frame, cx, cy, keyScale, lumas) ? 1 : 0;
-            --remaining;
-            if (found + remaining < minTarget) {
-                return found;
-            }
-        }
-    }
-    return found;
-}
-
-int considerGrid(const InstrumentFrame &frame, const LayoutSpec &layout, double centerX,
-                 double topRowY, double stepX, double stepY, double keyScale, GridCandidate &best,
-                 std::vector<std::uint8_t> &lumas, int minTarget = 0) {
-    const int found =
-        countGridKeys(frame, layout, centerX, topRowY, stepX, stepY, keyScale, lumas, minTarget);
-    const bool curPass = found >= layout.needed;
-    const bool bestPass = best.found >= best.needed;
-    const int curExpected = layout.rows * layout.cols;
-    const bool better =
-        (curPass && !bestPass) ||
-        (curPass == bestPass &&
-         (found > best.found || (found == best.found && curExpected > best.expected)));
-    if (better) {
-        best = {found, curExpected, layout.needed, stepX, stepY, centerX, topRowY};
-    }
-    return found;
-}
-
-void tryLegacyFallback(const InstrumentFrame &frame, GridCandidate &best,
-                       std::vector<std::uint8_t> &lumas) {
-    const LayoutSpec legacyLayout{3, kLegacyColumns, kInstrumentKeysNeeded};
-    const double byHeight = frame.height;
-    const double byWidth = frame.width * 9.0 / 16.0;
-    const auto checkScale = [&](double scale) {
-        const double stepX = kLegacyColumnStep * scale;
-        const double stepY = (kLegacyRowCenters[1] - kLegacyRowCenters[0]) * scale;
-        const double topRowY = frame.height * 0.5 + (kLegacyRowCenters[0] - 0.5) * scale;
-        const double keyScale = 0.120 * scale;
-        considerGrid(frame, legacyLayout, frame.width * 0.5, topRowY, stepX, stepY, keyScale, best,
-                     lumas);
-    };
-    checkScale(byHeight);
-    if (byWidth < byHeight - 1.0) {
-        checkScale(byWidth);
-    }
-}
-
-struct VotePeak {
-    int bx = 0;
-    int by = 0;
-    int count = 0;
-};
 
 }  // namespace
 
@@ -407,183 +503,130 @@ InstrumentScan scanInstrument(const InstrumentFrame &frame) {
         return {};
     }
 
-    const IntegralImage<double> lumaIi = buildIntegral(work);
-    const IntegralImage<int> strokeIi = buildStrokeIntegral(work, lumaIi);
-    const double toFull = static_cast<double>(frame.height) / work.height;
+    const int w = work.width;
+    const int h = work.height;
+    const std::size_t pixelsCount = static_cast<std::size_t>(w) * h;
 
-    const double minScale = std::max(0.08 * work.height, 20.0);
-    const double maxScale = std::min(0.24 * work.height, 0.22 * work.width);
-    GridCandidate best{};
-    std::vector<PointScore> candidates;
-    std::vector<int> voteGrid;
-    std::vector<int> touched;
-    std::array<VotePeak, kTopVoteBins> topBins{};
-    std::vector<std::uint8_t> lumas;
 
-    if (maxScale > minScale) {
-        const double ratio = std::pow(maxScale / minScale, 1.0 / (kScaleSteps - 1));
-        for (int si = 0; si < kScaleSteps; ++si) {
-            const double s = minScale * std::pow(ratio, si);
-            const int cR = std::max(1, static_cast<int>(std::lround(0.10 * s)));
-            const int aIn = std::max(cR + 1, static_cast<int>(std::lround(0.15 * s)));
-            const int aOut = static_cast<int>(std::lround(0.35 * s));
-            const int aW = std::max(2, static_cast<int>(std::lround(0.10 * s)));
-            const int stridePx = std::max(2, static_cast<int>(std::lround(0.03 * s)));
-            const int yMin = aOut + 2;
-            const int yMax =
-                std::min(work.height - aOut - 2, static_cast<int>(0.80 * work.height));
-            const int xMin = aOut + 2;
-            const int xMax = work.width - aOut - 2;
-            if (yMax <= yMin || xMax <= xMin) {
+    const IntegralDouble lumaIi = buildIntegral(work);
+    const int br = std::max(3, static_cast<int>(std::lround(0.012 * h)));
+    std::vector<std::uint8_t> stroke(pixelsCount, 0);
+    for (int y = 0; y < h; ++y) {
+        const int y0 = std::max(0, y - br);
+        const int y1 = std::min(h, y + br + 1);
+        const float *src = work.pixels.data() + static_cast<std::ptrdiff_t>(y) * w;
+        std::uint8_t *dst = stroke.data() + static_cast<std::ptrdiff_t>(y) * w;
+        for (int x = 0; x < w; ++x) {
+            const int x0 = std::max(0, x - br);
+            const int x1 = std::min(w, x + br + 1);
+            const double area = static_cast<double>((x1 - x0) * (y1 - y0));
+            const float mean = static_cast<float>(lumaIi.sum(x0, y0, x1, y1) / area);
+            const float thr = std::clamp(mean * 0.08F + 6.0F, 7.0F, 14.0F);
+            dst[x] = (src[x] - mean > thr) ? 1 : 0;
+        }
+    }
+
+    std::vector<std::uint8_t> dilated = stroke;
+    for (int y = 0; y < h; ++y) {
+        const int y0 = std::max(0, y - 1);
+        const int y1 = std::min(h - 1, y + 1);
+        std::uint8_t *dst = dilated.data() + static_cast<std::ptrdiff_t>(y) * w;
+        for (int x = 0; x < w; ++x) {
+            if (dst[x]) {
                 continue;
             }
-            const float cArea = static_cast<float>((2 * cR + 1) * (2 * cR + 1));
-            const float armArea = static_cast<float>(std::max(1, (aOut - aIn) * (2 * aW + 1)));
-
-            candidates.clear();
-            for (int y = yMin; y < yMax; y += stridePx) {
-                for (int x = xMin; x < xMax; x += stridePx) {
-                    const float cFill =
-                        static_cast<float>(strokeIi.sum(x - cR, y - cR, x + cR + 1, y + cR + 1)) /
-                        cArea;
-                    if (cFill >= 0.08F) {
-                        continue;
-                    }
-                    const int top = strokeIi.sum(x - aW, y - aOut, x + aW + 1, y - aIn);
-                    const int bot = strokeIi.sum(x - aW, y + aIn, x + aW + 1, y + aOut + 1);
-                    const int lef = strokeIi.sum(x - aOut, y - aW, x - aIn, y + aW + 1);
-                    const int rig = strokeIi.sum(x + aIn, y - aW, x + aOut + 1, y + aW + 1);
-                    const float armFill =
-                        static_cast<float>(std::min({top, bot, lef, rig})) / armArea;
-                    if (armFill > 0.05F) {
-                        candidates.push_back({x, y, armFill - 2.0F * cFill});
-                    }
-                }
-            }
-            if (candidates.size() < 3) {
-                continue;
-            }
-            if (static_cast<int>(candidates.size()) > kMaxCandidatesPerScale) {
-                const auto nth = candidates.begin() + kMaxCandidatesPerScale;
-                std::nth_element(
-                    candidates.begin(), nth, candidates.end(),
-                    [](const PointScore &a, const PointScore &b) { return a.score > b.score; });
-                candidates.resize(kMaxCandidatesPerScale);
-            }
-
-            const double binSize = std::max(3.0, 0.08 * s);
-            const int gridW = static_cast<int>(work.width / binSize) + 2;
-            const int gridH = static_cast<int>(work.height / binSize) + 2;
-            const std::size_t gridCells = static_cast<std::size_t>(gridW) * gridH;
-            if (voteGrid.size() < gridCells) {
-                voteGrid.assign(gridCells, 0);
-            }
-            const double fullStep = s * toFull;
-
-            for (const LayoutSpec &layout : kLayouts) {
-                touched.clear();
-                for (const PointScore &pt : candidates) {
-                    for (int r = 0; r < layout.rows; ++r) {
-                        const double gy = pt.y - r * s;
-                        if (gy < 0.04 * work.height ||
-                            gy + (layout.rows - 1) * s > 0.96 * work.height) {
-                            continue;
-                        }
-                        const int by = std::clamp(static_cast<int>(std::lround(gy / binSize)), 0,
-                                                  gridH - 1);
-                        const int rowOffset = by * gridW;
-                        for (int c = 0; c < layout.cols; ++c) {
-                            const double gx = pt.x - (c - (layout.cols - 1) * 0.5) * s;
-                            if (gx < 0.15 * work.width || gx > 0.85 * work.width) {
-                                continue;
-                            }
-                            const int bx = std::clamp(static_cast<int>(std::lround(gx / binSize)),
-                                                      0, gridW - 1);
-                            const int cell = rowOffset + bx;
-                            if (voteGrid[cell] == 0) {
-                                touched.push_back(cell);
-                            }
-                            ++voteGrid[cell];
-                        }
-                    }
-                }
-                if (touched.empty()) {
-                    continue;
-                }
-
-                topBins.fill({});
-                const int minVotes = std::max(4, layout.needed - 3);
-                for (const int cell : touched) {
-                    const int count = voteGrid[cell];
-                    voteGrid[cell] = 0;
-                    if (count < minVotes) {
-                        continue;
-                    }
-                    if (count <= topBins.back().count) {
-                        continue;
-                    }
-                    VotePeak peak{cell % gridW, cell / gridW, count};
-                    topBins.back() = peak;
-                    for (int i = kTopVoteBins - 1; i > 0 && topBins[i].count > topBins[i - 1].count;
-                         --i) {
-                        std::swap(topBins[i], topBins[i - 1]);
-                    }
-                }
-
-                for (const VotePeak &peak : topBins) {
-                    if (peak.count < minVotes) {
-                        break;
-                    }
-                    const double baseX = peak.bx * binSize * toFull;
-                    const double baseY = peak.by * binSize * toFull;
-                    int probeBest =
-                        considerGrid(frame, layout, baseX, baseY, fullStep, fullStep, fullStep,
-                                     best, lumas, 2);
-                    if (probeBest < 2) {
-                        continue;
-                    }
-                    double bestX = baseX;
-                    double bestY = baseY;
-                    for (double dy : {-0.03 * fullStep, 0.0, 0.03 * fullStep}) {
-                        for (double dx : {-0.03 * fullStep, 0.0, 0.03 * fullStep}) {
-                            if (dx == 0.0 && dy == 0.0) {
-                                continue;
-                            }
-                            const int f = considerGrid(frame, layout, baseX + dx, baseY + dy,
-                                                       fullStep, fullStep, fullStep, best, lumas,
-                                                       std::max(2, probeBest));
-                            if (f > probeBest) {
-                                probeBest = f;
-                                bestX = baseX + dx;
-                                bestY = baseY + dy;
-                            }
-                        }
-                    }
-                    if (probeBest >= 4) {
-                        for (double sf : {0.96, 1.04}) {
-                            const double step = fullStep * sf;
-                            for (double dy : {-0.03 * step, 0.0, 0.03 * step}) {
-                                for (double dx : {-0.03 * step, 0.0, 0.03 * step}) {
-                                    considerGrid(frame, layout, bestX + dx, bestY + dy, step, step,
-                                                 step, best, lumas, std::max(4, probeBest));
-                                }
-                            }
-                        }
-                    }
-                }
-                if (best.found >= best.expected - 1 && best.expected == kInstrumentKeyCount) {
+            const int x0 = std::max(0, x - 1);
+            const int x1 = std::min(w - 1, x + 1);
+            for (int ny = y0; ny <= y1; ++ny) {
+                const std::uint8_t *srow = stroke.data() + static_cast<std::ptrdiff_t>(ny) * w;
+                if (srow[x0] || srow[x] || srow[x1]) {
+                    dst[x] = 1;
                     break;
                 }
-            }
-            if (best.found >= best.expected - 1 && best.expected == kInstrumentKeyCount) {
-                break;
             }
         }
     }
 
-    if (best.found < best.needed) {
-        tryLegacyFallback(frame, best, lumas);
+    IntegralInt strokeIi;
+    strokeIi.width = w;
+    strokeIi.height = h;
+    strokeIi.stride = w + 1;
+    strokeIi.data.assign(static_cast<std::size_t>(h + 1) * strokeIi.stride, 0);
+    for (int y = 0; y < h; ++y) {
+        int rowSum = 0;
+        const std::uint8_t *src = stroke.data() + static_cast<std::ptrdiff_t>(y) * w;
+        const int *prev = strokeIi.data.data() + static_cast<std::ptrdiff_t>(y) * strokeIi.stride;
+        int *curr = strokeIi.data.data() + static_cast<std::ptrdiff_t>(y + 1) * strokeIi.stride;
+        for (int x = 0; x < w; ++x) {
+            rowSum += src[x];
+            curr[x + 1] = prev[x + 1] + rowSum;
+        }
     }
+
+    const double rMin = std::max(6.0, 0.019 * h);
+    const double rMax = std::min(0.055 * h, 0.048 * w);
+    std::vector<KeyDetection> rawKeys;
+    if (rMax > rMin) {
+        const double ratio = std::pow(rMax / rMin, 1.0 / (kRadiusSteps - 1));
+        for (int ri = 0; ri < kRadiusSteps; ++ri) {
+            const double r = rMin * std::pow(ratio, ri);
+            const SampleOffsets offsets = makeOffsets(r);
+            const int aIn = std::max(2, static_cast<int>(std::lround(0.82 * r)));
+            const int aOut = static_cast<int>(std::lround(1.52 * r));
+            const int aW = std::max(2, static_cast<int>(std::lround(0.45 * r)));
+            const int stridePx = std::max(2, static_cast<int>(std::lround(0.18 * r)));
+            const int yMin = offsets.margin;
+            const int yMax = std::min(h - offsets.margin, static_cast<int>(0.86 * h));
+            const int xMin = offsets.margin;
+            const int xMax = w - offsets.margin;
+            if (yMax <= yMin || xMax <= xMin) {
+                continue;
+            }
+            for (int y = yMin; y < yMax; y += stridePx) {
+                for (int x = xMin; x < xMax; x += stridePx) {
+                    if (strokeIi.sum(x - aW, y - aOut, x + aW + 1, y - aIn + 1) < 2) {
+                        continue;
+                    }
+                    if (strokeIi.sum(x - aW, y + aIn, x + aW + 1, y + aOut + 1) < 2) {
+                        continue;
+                    }
+                    if (strokeIi.sum(x - aOut, y - aW, x - aIn + 1, y + aW + 1) < 2) {
+                        continue;
+                    }
+                    if (strokeIi.sum(x + aIn, y - aW, x + aOut + 1, y + aW + 1) < 2) {
+                        continue;
+                    }
+                    const float sc = scoreKeyIcon(work, stroke, dilated, w, h, x, y, offsets);
+                    if (sc > 0.0F) {
+                        rawKeys.push_back(
+                            {static_cast<float>(x), static_cast<float>(y), static_cast<float>(r), sc});
+                    }
+                }
+            }
+        }
+    }
+
+    std::sort(rawKeys.begin(), rawKeys.end(),
+              [](const KeyDetection &a, const KeyDetection &b) { return a.score > b.score; });
+    std::vector<KeyDetection> kept;
+    kept.reserve(64);
+    for (const KeyDetection &cand : rawKeys) {
+        bool overlaps = false;
+        for (const KeyDetection &e : kept) {
+            const float minDist = 1.8F * std::max(cand.r, e.r);
+            const float dx = cand.x - e.x;
+            const float dy = cand.y - e.y;
+            if (dx * dx + dy * dy <= minDist * minDist) {
+                overlaps = true;
+                break;
+            }
+        }
+        if (!overlaps) {
+            kept.push_back(cand);
+        }
+    }
+
+    const GridMatch best = matchBestGrid(kept, w, h);
 
     InstrumentScan result;
     result.keysFound = best.found;
@@ -591,9 +634,9 @@ InstrumentScan scanInstrument(const InstrumentFrame &frame) {
     result.keysNeeded = best.needed;
     result.view = best.found >= best.needed ? InstrumentView::Shown : InstrumentView::Hidden;
     if (best.found > 0) {
-        result.stepRatio = best.stepX / static_cast<double>(frame.height);
-        result.centerX = best.centerX / static_cast<double>(frame.width);
-        result.topRowY = best.topRowY / static_cast<double>(frame.height);
+        result.stepRatio = best.stepX / static_cast<double>(h);
+        result.centerX = best.centerX / static_cast<double>(w);
+        result.topRowY = best.topRowY / static_cast<double>(h);
     }
     return result;
 }

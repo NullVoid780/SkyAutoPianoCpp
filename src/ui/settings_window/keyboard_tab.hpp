@@ -12,6 +12,7 @@ class QLabel;
 namespace sky {
 
 class KeyCap;
+class SettingCard;
 class ToggleSwitch;
 
 class KeyboardTab final : public QWidget {
@@ -22,12 +23,14 @@ public:
 
     void load(const Config &config);
     void collect(Config &config) const;
+    void updateModified(const Config &saved);
 
 private:
     void refreshTipIcon();
 
     std::array<KeyCap *, kSkyKeyCount> m_caps{};
     ToggleSwitch *m_customKeyboard;
+    SettingCard *m_card = nullptr;
     QLabel *m_tipIcon;
 };
 

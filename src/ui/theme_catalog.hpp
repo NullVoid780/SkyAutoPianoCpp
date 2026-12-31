@@ -6,6 +6,7 @@
 #include <vector>
 
 #include <QColor>
+#include <QDate>
 #include <QString>
 
 #include "ui/theme.hpp"
@@ -47,6 +48,7 @@ struct ThemeDefinition {
     ThemeColors light;
     ThemeColors dark;
     bool builtIn = false;
+    SeasonalEffect seasonalEffect = SeasonalEffect::None;
 
     ThemeColors &colors(AppTheme kind) { return kind == AppTheme::Dark ? dark : light; }
     const ThemeColors &colors(AppTheme kind) const { return kind == AppTheme::Dark ? dark : light; }
@@ -75,6 +77,10 @@ void restoreQuickColor(ThemeColors &colors, const ThemeColors &start, const Quic
 
 const std::vector<ThemeDefinition> &builtInThemes();
 const ThemeDefinition *findBuiltInTheme(const QString &id);
+const std::vector<ThemeDefinition> &seasonalThemes();
+const ThemeDefinition *findSeasonalTheme(const QString &id);
+bool isSeasonalThemeActive(const QString &id, const QDate &date = QDate::currentDate());
+std::vector<const ThemeDefinition *> activeSeasonalThemes(const QDate &date = QDate::currentDate());
 QString defaultThemeId();
 
 Theme composeTheme(AppTheme base, const ThemeColors &colors);

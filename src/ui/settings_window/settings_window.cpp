@@ -7,7 +7,9 @@
 #include <QPointer>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QShortcut>
 #include <QThreadPool>
+#include <QTimer>
 #include <QUrl>
 #include <QVariantAnimation>
 #include <QVBoxLayout>
@@ -23,6 +25,7 @@
 #include "platform/window_attributes.hpp"
 #include "services/settings/config_service.hpp"
 #include "services/update/update_service.hpp"
+#include "ui/controllers/theme_controller.hpp"
 #include "ui/core/easing.hpp"
 #include "ui/core/elevation_layer.hpp"
 #include "ui/core/smooth_scroll.hpp"
@@ -39,6 +42,7 @@
 #include "ui/settings_window/advanced_tab.hpp"
 #include "ui/settings_window/reports_tab.hpp"
 #include "ui/theme_manager.hpp"
+#include "ui/widgets/seasonal_overlay.hpp"
 #include "ui/widgets/toast_host.hpp"
 
 namespace sky {
@@ -49,11 +53,13 @@ constexpr int kWidth = 980;
 constexpr int kHeight = 740;
 constexpr int kMinWidth = 760;
 constexpr int kMinHeight = 560;
-constexpr int kContentMaxWidth = 960;
-constexpr int kContentPadding = 20;
+constexpr int kContentMaxWidth = 820;
+constexpr int kContentPadding = 28;
 constexpr int kContentBottom = 100;
-constexpr int kPageRise = 10;
+constexpr int kPageRise = 14;
 constexpr int kSaveInset = 20;
+constexpr int kSaveSlide = 18;
+constexpr int kPageTransitionMs = 220;
 constexpr const char *kCommunityUrl = "https://discord.gg/Mu8RS9FZky";
 constexpr const char *kOriginalProjectUrl = "https://github.com/HerokeyVN/Sky-Auto-Piano";
 constexpr const char *kSourceCodeUrl = "https://github.com/NullVoid780/SkyAutoPianoCpp";
@@ -123,6 +129,7 @@ SettingsWindow::SettingsWindow(SettingsServices services, QWidget *owner)
                  ActionButton::Kind::Amber})),
       m_whatsNew(new ChangelogPanel(this)),
       m_toasts(new ToastHost(this)),
+      m_seasonal(new SeasonalOverlay(this)),
       m_pageFade(new QVariantAnimation(this))
 {
     setObjectName(QStringLiteral("SettingsWindow"));
@@ -157,21 +164,24 @@ SettingsWindow::SettingsWindow(SettingsServices services, QWidget *owner)
     row->addWidget(m_sidebar);
     row->addWidget(m_scroll, 1);
 
+    m_sidebar->addSection(tr("Application"));
     m_generalNav = m_sidebar->addItem(QStringLiteral("sliders"), tr("General"));
-    m_sidebar->addItem(QStringLiteral("keyboard"), tr("Keyboard"));
-    m_sidebar->addItem(QStringLiteral("lightning"), tr("Shortcuts"));
+    m_keyboardNav = m_sidebar->addItem(QStringLiteral("keyboard"), tr("Keyboard"));
+    m_shortcutsNav = m_sidebar->addItem(QStringLiteral("lightning"), tr("Shortcuts"));
+    m_sidebar->addSection(tr("Appearance"));
     m_sidebar->addItem(QStringLiteral("palette"), tr("Themes"));
+    m_sidebar->addSection(tr("System"));
     m_updatesNav = m_sidebar->addItem(QStringLiteral("update"), tr("Updates"));
     m_sidebar->addItem(QStringLiteral("bug"), tr("Reports"));
-    m_sidebar->addItem(QStringLiteral("gear-fill"), tr("Advanced"));
+    m_advancedNav = m_sidebar->addItem(QStringLiteral("gear-fill"), tr("Advanced"));
     m_sidebar->addSeparator();
     m_sidebar->addItem(QStringLiteral("info-circle"), tr("About"));
 
     m_shadows->setFloating(true);
     m_shadows->track(m_sidebar, 0, [] { return std::vector<ShadowSpec>{currentTheme().settings.sidebarShadow}; });
 
-    m_pageFade->setDuration(kHoverSlowMs);
-    m_pageFade->setEasingCurve(easingCurve(Easing::Ease));
+    m_pageFade->setDuration(kPageTransitionMs);
+    m_pageFade->setEasingCurve(easingCurve(Easing::EaseOut));
     connect(m_pageFade, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
         const qreal progress = value.toReal();
         applyPageMargins(qRound(kPageRise * (1.0 - progress)));
@@ -187,12 +197,34 @@ SettingsWindow::SettingsWindow(SettingsServices services, QWidget *owner)
         }
     });
 
+    m_save->hide();
+    m_saveAnim = new QVariantAnimation(this);
+    m_saveAnim->setDuration(kHeaderExpandMs);
+    m_saveAnim->setEasingCurve(easingCurve(Easing::EaseOut));
+    connect(m_saveAnim, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
+        m_saveProgress = value.toReal();
+        const int yOffset = qRound(kSaveSlide * (1.0 - m_saveProgress));
+        m_save->move(width() - kSaveInset - m_save->width(),
+                     height() - kSaveInset - m_save->height() + yOffset);
+        if (auto *effect = qobject_cast<QGraphicsOpacityEffect *>(m_save->graphicsEffect())) {
+            effect->setOpacity(m_saveProgress);
+        }
+    });
+    connect(m_saveAnim, &QVariantAnimation::finished, this, [this] {
+        if (!m_saveTarget) {
+            m_save->hide();
+        }
+        m_save->setGraphicsEffect(nullptr);
+    });
+
     connect(m_sidebar, &SettingsSidebar::currentChanged, this, &SettingsWindow::showPage);
     connect(m_save, &QAbstractButton::clicked, this, &SettingsWindow::save);
     connect(m_general, &GeneralTab::exportRequested, this, &SettingsWindow::exportSettings);
     connect(m_general, &GeneralTab::importRequested, this, &SettingsWindow::importSettings);
     connect(m_general, &GeneralTab::legacyRemovalRequested, this, &SettingsWindow::legacyRemovalRequested);
     connect(m_general, &GeneralTab::quickStartRequested, this, &SettingsWindow::quickStartRequested);
+    connect(m_general, &GeneralTab::testDetectionRequested, this,
+            &SettingsWindow::testDetectionRequested);
     connect(m_general, &GeneralTab::languageChosen, this, &SettingsWindow::languageChosen);
     connect(m_general, &GeneralTab::restartRequested, this, &SettingsWindow::restartRequested);
     connect(m_reports, &ReportsTab::recordIssueRequested, this, &SettingsWindow::recordIssueRequested);
@@ -207,6 +239,11 @@ SettingsWindow::SettingsWindow(SettingsServices services, QWidget *owner)
         });
     });
     connect(m_themes, &ThemesTab::toastRequested, this, &SettingsWindow::showToast);
+    if (m_seasonal) {
+        m_seasonal->setEffectsEnabled(m_services.themes.seasonalEffectsEnabled());
+        connect(&m_services.themes, &ThemeController::seasonalEffectsChanged, m_seasonal,
+                &SeasonalOverlay::setEffectsEnabled);
+    }
     connect(m_advanced, &AdvancedTab::logFolderRequested, this, [this] {
         if (!openLocalFolder(Paths::logDirectory())) {
             showToast(Toast{ToastType::Warning, {}, trUtf8("The logs folder could not be opened."), kDefaultToastMs});
@@ -253,8 +290,23 @@ SettingsWindow::SettingsWindow(SettingsServices services, QWidget *owner)
         update();
     });
 
+    m_dirtyTimer = new QTimer(this);
+    m_dirtyTimer->setInterval(200);
+    connect(m_dirtyTimer, &QTimer::timeout, this, &SettingsWindow::updateDirtyIndicators);
+    m_dirtyTimer->start();
+
+    auto *saveShortcut = new QShortcut(QKeySequence::Save, this);
+    connect(saveShortcut, &QShortcut::activated, this, [this] {
+        if (m_save->isVisible()) {
+            save();
+        }
+    });
+    auto *closeShortcut = new QShortcut(QKeySequence(Qt::Key_Escape), this);
+    connect(closeShortcut, &QShortcut::activated, this, [this] { close(); });
+
     loadForm(m_services.config.value());
     m_sidebar->setCurrent(0);
+    updateDirtyIndicators();
     applyThemeTitleBar(this);
     positionOverlays();
 }
@@ -271,8 +323,7 @@ void SettingsWindow::showPage(int index)
         }
         page->setVisible(active);
     }
-    QWidget *shown = m_pages[static_cast<std::size_t>(index)];
-    m_save->setVisible(shown != m_themes && shown != m_reports);
+    updateDirtyIndicators();
     m_smoothScroll->stop();
     m_scroll->verticalScrollBar()->setValue(0);
     m_pageFade->stop();
@@ -281,6 +332,79 @@ void SettingsWindow::showPage(int index)
     m_pageFade->start();
     if (index == m_generalNav) {
         emit legacyCleanupShown();
+    }
+}
+
+void SettingsWindow::updateDirtyIndicators()
+{
+    const Config saved = m_services.config.value();
+    const Config form = formConfig();
+
+    const bool generalDirty =
+        form.panel.autoSave != saved.panel.autoSave ||
+        form.panel.minimizeOnPlay != saved.panel.minimizeOnPlay ||
+        form.panel.pauseWhenUnfocused != saved.panel.pauseWhenUnfocused ||
+        form.panel.pauseWhenInstrumentClosed != saved.panel.pauseWhenInstrumentClosed ||
+        form.panel.miniPlayer != saved.panel.miniPlayer ||
+        form.panel.playbackMode != saved.panel.playbackMode;
+    const bool keyboardDirty =
+        form.keyboard.customKeyboard != saved.keyboard.customKeyboard ||
+        form.keyboard.keys != saved.keyboard.keys;
+    const bool shortcutsDirty =
+        form.shortcut.pre != saved.shortcut.pre ||
+        form.shortcut.play != saved.shortcut.play ||
+        form.shortcut.next != saved.shortcut.next ||
+        form.shortcut.increaseSpeed != saved.shortcut.increaseSpeed ||
+        form.shortcut.decreaseSpeed != saved.shortcut.decreaseSpeed;
+    const bool updatesDirty = form.update.blockUpdate != saved.update.blockUpdate;
+    const AdvancedConfig formAdv = ConfigService::sanitizeAdvanced(form.advanced);
+    const AdvancedConfig savedAdv = ConfigService::sanitizeAdvanced(saved.advanced);
+    const bool advancedDirty =
+        formAdv.pressMs != savedAdv.pressMs ||
+        formAdv.chordSpreadMs != savedAdv.chordSpreadMs ||
+        formAdv.shortcutsOnlyInSky != savedAdv.shortcutsOnlyInSky ||
+        formAdv.keepLogFiles != savedAdv.keepLogFiles ||
+        formAdv.keepCrashReports != savedAdv.keepCrashReports;
+
+    m_sidebar->setDirty(m_generalNav, generalDirty);
+    m_sidebar->setDirty(m_keyboardNav, keyboardDirty);
+    m_sidebar->setDirty(m_shortcutsNav, shortcutsDirty);
+    m_sidebar->setDirty(m_updatesNav, updatesDirty);
+    m_sidebar->setDirty(m_advancedNav, advancedDirty);
+
+    m_general->updateModified(saved);
+    m_keyboard->updateModified(saved);
+    m_shortcuts->updateModified(saved);
+    m_updates->updateModified(saved);
+    m_advanced->updateModified(saved);
+
+    const bool anyDirty = generalDirty || keyboardDirty || shortcutsDirty || updatesDirty || advancedDirty;
+    const int idx = m_sidebar->current();
+    QWidget *shown = (idx >= 0 && idx < static_cast<int>(m_pages.size()))
+                         ? m_pages[static_cast<std::size_t>(idx)]
+                         : nullptr;
+    const bool canSavePage = shown != nullptr && shown != m_themes && shown != m_reports && shown != m_about;
+    const bool wantSave = anyDirty && canSavePage;
+    if (wantSave != m_saveTarget) {
+        m_saveTarget = wantSave;
+        if (m_saveAnim) {
+            if (wantSave) {
+                m_save->show();
+                m_save->raise();
+            }
+            auto *effect = qobject_cast<QGraphicsOpacityEffect *>(m_save->graphicsEffect());
+            if (!effect) {
+                effect = new QGraphicsOpacityEffect(m_save);
+                m_save->setGraphicsEffect(effect);
+            }
+            effect->setOpacity(m_saveProgress);
+            m_saveAnim->stop();
+            m_saveAnim->setStartValue(m_saveProgress);
+            m_saveAnim->setEndValue(wantSave ? 1.0 : 0.0);
+            m_saveAnim->start();
+        } else {
+            m_save->setVisible(wantSave);
+        }
     }
 }
 
@@ -354,6 +478,7 @@ void SettingsWindow::resetAllSettings()
         return;
     }
     loadForm(m_services.config.value());
+    updateDirtyIndicators();
     notify(ToastType::Success, trUtf8("Settings reset."));
 }
 
@@ -381,6 +506,11 @@ void SettingsWindow::setLegacyCleanup(const QString &title, const QString &descr
                                       bool busy, bool present)
 {
     m_general->setLegacyCleanup(title, description, removeEnabled, busy, present);
+}
+
+void SettingsWindow::setDetectionStatus(const QString &status, bool busy)
+{
+    m_general->setDetectionStatus(status, busy);
 }
 
 bool SettingsWindow::isLegacyCleanupShown() const
@@ -415,6 +545,7 @@ bool SettingsWindow::save()
         return false;
     }
     loadForm(m_services.config.value());
+    updateDirtyIndicators();
     notify(ToastType::Success, trUtf8("Settings saved and applied."));
     return true;
 }
@@ -492,6 +623,7 @@ void SettingsWindow::applyImported(Result<OrderedJson> imported)
         return;
     }
     loadForm(m_services.config.value());
+    updateDirtyIndicators();
     notify(ToastType::Success, trUtf8("Settings imported and applied."));
     const auto theme = imported.value().find("appTheme");
     if (theme != imported.value().end() && (*theme == "light" || *theme == "dark")) {
@@ -515,7 +647,7 @@ void SettingsWindow::onBlockUpdatesToggled(bool blocked)
 void SettingsWindow::showUpdateResult(UpdateOverviewCard::State state, const QString &latestVersion)
 {
     m_updates->showResult(state, latestVersion);
-    m_sidebar->setBadge(m_updatesNav, state == UpdateOverviewCard::State::Available);
+    m_sidebar->setBadge(m_updatesNav, false);
 }
 
 void SettingsWindow::showWhatsNew()
@@ -582,15 +714,21 @@ void SettingsWindow::applyPageMargins(int rise)
 {
     const int available = width() - m_sidebar->width();
     const int side = std::max(kContentPadding, (available - kContentMaxWidth) / 2);
-    m_pageLayout->setContentsMargins(side, kContentPadding + rise, side, kContentBottom);
+    m_pageLayout->setContentsMargins(side, 24 + rise, side, kContentBottom);
 }
 
 void SettingsWindow::positionOverlays()
 {
-    m_save->move(width() - kSaveInset - m_save->width(), height() - kSaveInset - m_save->height());
+    const int yOffset = qRound(kSaveSlide * (1.0 - m_saveProgress));
+    m_save->move(width() - kSaveInset - m_save->width(),
+                 height() - kSaveInset - m_save->height() + yOffset);
     m_shadows->raise();
     m_sidebar->raise();
     m_save->raise();
+    if (m_seasonal) {
+        m_seasonal->syncToWindow();
+        m_seasonal->raise();
+    }
     m_toasts->relayout();
 }
 

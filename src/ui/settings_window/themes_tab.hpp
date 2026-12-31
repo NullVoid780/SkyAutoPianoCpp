@@ -15,6 +15,7 @@ class SelectBox;
 class ThemeBuilder;
 class ThemeController;
 class ThemeGrid;
+class ToggleSwitch;
 
 class ThemesTab final : public QWidget {
     Q_OBJECT
@@ -41,14 +42,20 @@ private:
     void deleteTheme(const QString &id);
     void notify(ToastType type, const std::string &message);
     void refreshModeChoice();
+    void refreshEffectsToggle();
+    void refreshSeasonalVisibility();
     ConfirmPopup *confirm();
 
     ThemeController &m_themes;
     QWidget *m_gallery;
+    QLabel *m_seasonalTitle = nullptr;
+    ThemeGrid *m_seasonal = nullptr;
     ThemeGrid *m_builtIn;
     ThemeGrid *m_custom;
     QLabel *m_emptyHint;
     SelectBox *m_modeChoice;
+    ToggleSwitch *m_seasonalToggle = nullptr;
+    ToggleSwitch *m_effectsToggle = nullptr;
     ThemeBuilder *m_builder;
     QPointer<ConfirmPopup> m_confirm;
 };

@@ -359,6 +359,12 @@ QLabel#SettingsHeaderDescription {
     color: @settingsHeaderDesc;
 }
 
+QLabel#SidebarSectionTitle {
+    font-size: 11px;
+    font-weight: 600;
+    color: @settingsCardDesc;
+}
+
 QLabel#SettingTitle {
     font-size: 18px;
     font-weight: 600;

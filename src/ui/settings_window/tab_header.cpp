@@ -18,10 +18,10 @@ namespace {
 
 constexpr int kIconSize = 20;
 constexpr int kIconGap = 12;
-constexpr int kTitleBelow = 8;
+constexpr int kTitleBelow = 6;
 constexpr int kRowGap = 16;
 constexpr int kActionGap = 10;
-constexpr int kBottomPadding = 15;
+constexpr int kBottomPadding = 14;
 
 }  // namespace
 

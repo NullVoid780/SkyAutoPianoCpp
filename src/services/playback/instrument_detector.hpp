@@ -13,13 +13,20 @@ struct InstrumentFrame {
 
 enum class InstrumentView { Unknown, Shown, Hidden };
 
+inline constexpr int kInstrumentKeyCount = 15;
+inline constexpr int kInstrumentKeysNeeded = 9;
+inline constexpr int kInstrumentSmallKeyCount = 8;
+inline constexpr int kInstrumentSmallKeysNeeded = 6;
+
 struct InstrumentScan {
     InstrumentView view = InstrumentView::Unknown;
     int keysFound = 0;
+    int keysExpected = kInstrumentKeyCount;
+    int keysNeeded = kInstrumentKeysNeeded;
+    double stepRatio = 0.0;
+    double centerX = 0.0;
+    double topRowY = 0.0;
 };
-
-inline constexpr int kInstrumentKeyCount = 15;
-inline constexpr int kInstrumentKeysNeeded = 9;
 
 InstrumentScan scanInstrument(const InstrumentFrame &frame);
 

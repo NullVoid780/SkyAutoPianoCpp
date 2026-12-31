@@ -5,6 +5,7 @@
 #include "core/translator.hpp"
 #include "ui/widgets/action_button.hpp"
 #include "ui/settings_window/app_info_card.hpp"
+#include "ui/settings_window/settings_group.hpp"
 #include "ui/widgets/settings_row.hpp"
 #include "ui/settings_window/tab_header.hpp"
 #include "ui/theme_manager.hpp"
@@ -14,8 +15,7 @@ namespace sky {
 namespace {
 
 constexpr int kHeaderGap = 20;
-constexpr int kCardGap = 16;
-constexpr int kRowGap = 12;
+constexpr int kGroupGap = 22;
 
 ActionButton *linkButton(const QString &iconId, const QString &label)
 {
@@ -45,19 +45,22 @@ AboutTab::AboutTab(const QString &version, QWidget *parent) : QWidget(parent)
                                      tr("Qt, Roboto, Bootstrap Icons and other open-source parts."),
                                      licensesButton, this);
 
+    auto *linksGroup = new SettingsGroup(tr("Links"), this);
+    linksGroup->addRows({original, source});
+
+    auto *resourcesGroup = new SettingsGroup(tr("Resources"), this);
+    resourcesGroup->addRows({dataRow, licenses});
+
     auto *column = new QVBoxLayout(this);
     column->setContentsMargins(0, 0, 0, 0);
     column->setSpacing(0);
     column->addWidget(header);
     column->addSpacing(kHeaderGap);
     column->addWidget(card);
-    column->addSpacing(kCardGap);
-    for (SettingsRow *row : {original, source, dataRow, licenses}) {
-        column->addWidget(row);
-        if (row != licenses) {
-            column->addSpacing(kRowGap);
-        }
-    }
+    column->addSpacing(kGroupGap);
+    column->addWidget(linksGroup);
+    column->addSpacing(kGroupGap);
+    column->addWidget(resourcesGroup);
     column->addStretch();
 
     connect(originalButton, &QAbstractButton::clicked, this, &AboutTab::originalProjectRequested);

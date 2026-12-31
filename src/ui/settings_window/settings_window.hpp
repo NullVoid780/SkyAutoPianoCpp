@@ -12,6 +12,7 @@
 #include "ui/settings_window/update_overview_card.hpp"
 
 class QScrollArea;
+class QTimer;
 class QVariantAnimation;
 class QVBoxLayout;
 
@@ -24,6 +25,7 @@ class ElevationLayer;
 class GeneralTab;
 class KeyboardTab;
 class SaveButton;
+class SeasonalOverlay;
 class SettingsSidebar;
 class SmoothScroll;
 class ShortcutsTab;
@@ -55,6 +57,7 @@ public:
     void setCrashReports(const std::vector<CrashListEntry> &crashes, int retentionDays = 30);
     void setLegacyCleanup(const QString &title, const QString &description, bool removeEnabled, bool busy,
                           bool present);
+    void setDetectionStatus(const QString &status, bool busy = false);
     bool isLegacyCleanupShown() const;
 
 signals:
@@ -62,6 +65,7 @@ signals:
     void legacyRemovalRequested();
     void legacyCleanupShown();
     void quickStartRequested();
+    void testDetectionRequested();
     void languageChosen(const QString &preference);
     void restartRequested();
     void recordIssueRequested();
@@ -90,6 +94,7 @@ private:
     void showUpdateResult(UpdateOverviewCard::State state, const QString &latestVersion = QString());
     void onBlockUpdatesToggled(bool blocked);
     void resetAllSettings();
+    void updateDirtyIndicators();
     void notify(ToastType type, const std::string &message);
     void positionOverlays();
     void applyPageMargins(int rise);
@@ -110,8 +115,15 @@ private:
     AboutTab *m_about;
     int m_updatesNav = -1;
     int m_generalNav = -1;
+    int m_keyboardNav = -1;
+    int m_shortcutsNav = -1;
+    int m_advancedNav = -1;
     std::vector<QWidget *> m_pages;
     SaveButton *m_save;
+    QVariantAnimation *m_saveAnim = nullptr;
+    qreal m_saveProgress = 0.0;
+    bool m_saveTarget = false;
+    QTimer *m_dirtyTimer = nullptr;
     ElevationLayer *m_shadows;
     ConfirmDialog *m_blockDialog;
     ConfirmDialog *m_unsavedDialog;
@@ -119,6 +131,7 @@ private:
     ConfirmDialog *m_resetDialog;
     ChangelogPanel *m_whatsNew;
     ToastHost *m_toasts;
+    SeasonalOverlay *m_seasonal = nullptr;
     QVariantAnimation *m_pageFade;
     bool m_busy = false;
     bool m_closing = false;

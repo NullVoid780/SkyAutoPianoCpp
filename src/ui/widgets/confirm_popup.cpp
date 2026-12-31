@@ -54,21 +54,45 @@ ConfirmPopup::ConfirmPopup(QWidget *window)
     connect(m_confirm, &QPushButton::clicked, this, [this] {
         auto action = std::move(m_onConfirm);
         m_onConfirm = nullptr;
+        m_onCancel = nullptr;
         close();
         if (action) {
             action();
         }
     });
     connect(m_cancel, &QPushButton::clicked, this, [this] {
+        auto cancel = std::move(m_onCancel);
         m_onConfirm = nullptr;
+        m_onCancel = nullptr;
         close();
+        if (cancel) {
+            cancel();
+        }
+    });
+    connect(this, &Overlay::closed, this, [this] {
+        auto cancel = std::move(m_onCancel);
+        m_onConfirm = nullptr;
+        m_onCancel = nullptr;
+        if (cancel) {
+            cancel();
+        }
     });
 }
 
 void ConfirmPopup::ask(const QString &message, std::function<void()> onConfirm)
 {
+    askWithLabels(message, tr("OK"), tr("Cancel"), std::move(onConfirm), nullptr);
+}
+
+void ConfirmPopup::askWithLabels(const QString &message, const QString &confirmText,
+                                 const QString &cancelText, std::function<void()> onConfirm,
+                                 std::function<void()> onCancel)
+{
+    m_confirm->setText(confirmText);
+    m_cancel->setText(cancelText);
     m_message->setText(message);
     m_onConfirm = std::move(onConfirm);
+    m_onCancel = std::move(onCancel);
     open();
     QTimer::singleShot(0, m_cancel, [this] { m_cancel->setFocus(); });
 }

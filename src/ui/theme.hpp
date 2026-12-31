@@ -69,6 +69,19 @@ struct UpdatePalette {
     ShadowSpec changelogShadow, pillShadow, gotItShadow;
 };
 
+enum class SeasonalEffect {
+    None,
+    Snow,
+    Bats,
+    Petals,
+    Confetti,
+    Hearts,
+    Leaves,
+    Lanterns,
+    Rain,
+    Fireflies
+};
+
 struct CoreColors {
     std::optional<QColor> background;
     std::optional<QColor> fontColor;
@@ -77,6 +90,7 @@ struct CoreColors {
 
 struct Theme {
     AppTheme kind = AppTheme::Light;
+    SeasonalEffect seasonalEffect = SeasonalEffect::None;
 
     QColor background, surfaceDeep, fontColor, hoverColor, borderColor, successColor, errorColor;
     QColor gridColor, dotColor, gridNoteColor, gridHoverColor, activeColor, editBg;

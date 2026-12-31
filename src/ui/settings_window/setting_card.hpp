@@ -16,6 +16,7 @@ public:
                 Variant variant = Variant::Normal, QWidget *parent = nullptr);
 
     void setWarningText(const QString &text);
+    void setModified(bool modified);
 
 protected:
     void paintCard(QPainter &painter, const QRectF &body, qreal hover) override;
@@ -25,7 +26,9 @@ protected:
 private:
     QString m_iconId;
     Variant m_variant;
+    QLabel *m_title = nullptr;
     QLabel *m_warning;
+    bool m_modified = false;
 };
 
 }  // namespace sky

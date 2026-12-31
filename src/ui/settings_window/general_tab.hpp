@@ -21,6 +21,7 @@ public:
 
     void load(const Config &config);
     void collect(Config &config) const;
+    void updateModified(const Config &saved);
     void setLanguage(const QString &preference);
     // Legacy cleanup section: the description explains the current state
     // and the Remove action is only enabled when the removal gate is
@@ -29,12 +30,14 @@ public:
     // deliberately no manual verify action here.
     void setLegacyCleanup(const QString &title, const QString &description, bool removeEnabled,
                           bool busy, bool present);
+    void setDetectionStatus(const QString &status, bool busy = false);
 
 signals:
     void importRequested();
     void exportRequested();
     void legacyRemovalRequested();
     void quickStartRequested();
+    void testDetectionRequested();
     void languageChosen(const QString &preference);
     void restartRequested();
 
@@ -46,6 +49,14 @@ private:
     ToggleSwitch *m_miniPlayer;
     SelectBox *m_playbackMode;
     SelectBox *m_language;
+    SettingsRow *m_autoSaveRow = nullptr;
+    SettingsRow *m_minimizeRow = nullptr;
+    SettingsRow *m_miniPlayerRow = nullptr;
+    SettingsRow *m_modeRow = nullptr;
+    SettingsRow *m_pauseRow = nullptr;
+    SettingsRow *m_instrumentRow = nullptr;
+    SettingsRow *m_detectionRow = nullptr;
+    ActionButton *m_testDetection = nullptr;
     QPointer<ConfirmPopup> m_confirm;
 
     void onLanguageChanged(int index);

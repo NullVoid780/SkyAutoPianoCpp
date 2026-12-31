@@ -17,8 +17,20 @@ class InstrumentWatcher final : public QObject {
 public:
     enum class State { Checking, Shown, Hidden };
 
+    struct ScanReport {
+        InstrumentScan scan;
+        const char *source = "none";
+        bool windowFound = false;
+        int windowWidth = 0;
+        int windowHeight = 0;
+        int captureWidth = 0;
+        int captureHeight = 0;
+    };
+
     explicit InstrumentWatcher(QObject *parent = nullptr);
     ~InstrumentWatcher() override;
+
+    static ScanReport probeOnce();
 
     void setActive(bool active);
     bool isActive() const { return m_active; }
@@ -29,7 +41,7 @@ signals:
 
 private:
     void run();
-    void onScan(std::uint64_t generation, InstrumentView view);
+    void onScan(std::uint64_t generation, const ScanReport &report);
 
     std::mutex m_mutex;
     std::condition_variable m_wake;

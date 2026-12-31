@@ -16,6 +16,8 @@ public:
     explicit ConfirmPopup(QWidget *window);
 
     void ask(const QString &message, std::function<void()> onConfirm);
+    void askWithLabels(const QString &message, const QString &confirmText, const QString &cancelText,
+                       std::function<void()> onConfirm, std::function<void()> onCancel = nullptr);
 
 protected:
     QWidget *panel() const override;
@@ -32,6 +34,7 @@ private:
     QPushButton *m_confirm;
     QPushButton *m_cancel;
     std::function<void()> m_onConfirm;
+    std::function<void()> m_onCancel;
 };
 
 }  // namespace sky

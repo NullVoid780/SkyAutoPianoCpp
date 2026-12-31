@@ -219,3 +219,47 @@ TEST_CASE("every color can be highlighted on the preview screen of its section")
         }
     }
 }
+
+TEST_CASE("seasonal themes use valid slots and only activate near their holiday dates")
+{
+    QFile file(QStringLiteral(SKY_QSS_PATH));
+    REQUIRE(file.open(QIODevice::ReadOnly | QIODevice::Text));
+    const QString text = QString::fromUtf8(file.readAll());
+    QSet<QString> ids;
+    for (const ThemeDefinition &definition : seasonalThemes()) {
+        INFO(definition.id.toStdString());
+        CHECK(definition.builtIn);
+        CHECK(definition.seasonalEffect != SeasonalEffect::None);
+        CHECK_FALSE(ids.contains(definition.id));
+        ids.insert(definition.id);
+        for (AppTheme kind : {AppTheme::Light, AppTheme::Dark}) {
+            for (const auto &[slotId, color] : definition.colors(kind)) {
+                INFO(slotId.toStdString());
+                CHECK(findThemeSlot(slotId));
+                CHECK(color.isValid());
+            }
+            const Theme theme = composeTheme(definition, kind);
+            CHECK(theme.seasonalEffect == definition.seasonalEffect);
+            CHECK_FALSE(ThemeManager::renderStyleSheet(text, theme).contains(QLatin1Char('@')));
+        }
+    }
+    CHECK(isSeasonalThemeActive(QStringLiteral("builtin-seasonal-christmas"), QDate(2026, 12, 25)));
+    CHECK(isSeasonalThemeActive(QStringLiteral("builtin-seasonal-christmas"), QDate(2026, 12, 31)));
+    CHECK_FALSE(isSeasonalThemeActive(QStringLiteral("builtin-seasonal-christmas"), QDate(2026, 7, 15)));
+    CHECK(isSeasonalThemeActive(QStringLiteral("builtin-seasonal-newyear"), QDate(2026, 12, 31)));
+    CHECK(isSeasonalThemeActive(QStringLiteral("builtin-seasonal-newyear"), QDate(2027, 1, 2)));
+    CHECK_FALSE(isSeasonalThemeActive(QStringLiteral("builtin-seasonal-newyear"), QDate(2026, 7, 15)));
+    CHECK(isSeasonalThemeActive(QStringLiteral("builtin-seasonal-halloween"), QDate(2026, 10, 31)));
+    CHECK_FALSE(isSeasonalThemeActive(QStringLiteral("builtin-seasonal-halloween"), QDate(2026, 5, 1)));
+    CHECK(isSeasonalThemeActive(QStringLiteral("builtin-seasonal-valentine"), QDate(2026, 2, 14)));
+    CHECK(isSeasonalThemeActive(QStringLiteral("builtin-seasonal-spring"), QDate(2026, 4, 1)));
+    CHECK(isSeasonalThemeActive(QStringLiteral("builtin-seasonal-autumn"), QDate(2026, 11, 20)));
+    CHECK(isSeasonalThemeActive(QStringLiteral("builtin-seasonal-lunar"), QDate(2026, 2, 1)));
+    CHECK(isSeasonalThemeActive(QStringLiteral("builtin-seasonal-rain"), QDate(2026, 5, 15)));
+    CHECK(isSeasonalThemeActive(QStringLiteral("builtin-seasonal-summer"), QDate(2026, 7, 15)));
+    CHECK_FALSE(isSeasonalThemeActive(QStringLiteral("builtin-seasonal-lunar"), QDate(2026, 7, 15)));
+    CHECK_FALSE(isSeasonalThemeActive(QStringLiteral("builtin-seasonal-rain"), QDate(2026, 12, 31)));
+    CHECK_FALSE(activeSeasonalThemes(QDate(2026, 7, 15)).empty());
+    CHECK_FALSE(activeSeasonalThemes(QDate(2026, 12, 31)).empty());
+    CHECK(seasonalThemes().size() == 9);
+}

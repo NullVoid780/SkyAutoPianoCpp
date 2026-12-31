@@ -25,11 +25,26 @@ public:
     std::string themeId() const;
     void setThemeId(const std::string &id);
 
+    std::string previousThemeId() const;
+    void setPreviousThemeId(const std::string &id);
+
     bool quickStartDone() const;
     void setQuickStartDone();
 
     bool followSystemTheme() const;
     void setFollowSystemTheme(bool follow);
+
+    bool autoThemeByTime() const;
+    void setAutoThemeByTime(bool enabled);
+
+    bool seasonalEffectsEnabled() const;
+    void setSeasonalEffectsEnabled(bool enabled);
+
+    bool seasonalThemesEnabled() const;
+    void setSeasonalThemesEnabled(bool enabled);
+
+    bool seasonalThemesPromptShown() const;
+    void setSeasonalThemesPromptShown();
 
     const std::vector<std::string> &favorites() const { return m_favorites; }
     void setFavorites(std::vector<std::string> names);
@@ -54,6 +69,9 @@ public:
     // import evidence is never erased by a removal.
     bool legacyRemoved() const;
     void setLegacyRemoved();
+
+    bool isSeasonalBannerDismissed(const std::string &key) const;
+    void dismissSeasonalBanner(const std::string &key);
 
     bool editorAdvancedView() const;
     void setEditorAdvancedView(bool advanced);

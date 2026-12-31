@@ -17,20 +17,14 @@ namespace sky {
 namespace {
 
 constexpr int kPadding = 20;
-constexpr int kTile = 50;
-constexpr qreal kTileRadius = 12;
+constexpr int kTile = 44;
+constexpr qreal kTileRadius = 10;
 constexpr int kGlyph = 20;
-constexpr int kTextGap = 20;
-constexpr int kTitleGap = 5;
+constexpr int kTextGap = 16;
+constexpr int kTitleGap = 4;
 constexpr int kWarningGap = 8;
-constexpr int kSelectMargin = 15;
-constexpr qreal kLift = 2;
-
-ShadowSpec scaled(ShadowSpec shadow, qreal amount)
-{
-    shadow.color = withAlpha(shadow.color, amount);
-    return shadow;
-}
+constexpr int kSelectMargin = 14;
+constexpr qreal kLift = 0;
 
 }  // namespace
 
@@ -42,6 +36,7 @@ SettingCard::SettingCard(const QString &iconId, const QString &title, const QStr
 
     auto *titleLabel = new QLabel(title, this);
     titleLabel->setObjectName(QStringLiteral("SettingTitle"));
+    m_title = titleLabel;
     auto *descriptionLabel = new QLabel(this);
     descriptionLabel->setObjectName(QStringLiteral("SettingDescription"));
     descriptionLabel->setTextFormat(Qt::RichText);
@@ -85,36 +80,45 @@ void SettingCard::setWarningText(const QString &text)
     m_warning->setVisible(!text.isEmpty());
 }
 
+void SettingCard::setModified(bool modified)
+{
+    if (m_modified != modified) {
+        m_modified = modified;
+        update();
+    }
+}
+
 std::vector<ShadowSpec> SettingCard::hoverShadows() const
 {
-    const qreal hover = hoverProgress();
-    if (hover <= 0) {
-        return {};
-    }
-    const SettingsPalette &s = currentTheme().settings;
-    return {scaled(m_variant == Variant::Warning ? s.warnHoverShadow : s.cardHoverShadow, hover)};
+    return {};
 }
 
 void SettingCard::paintCard(QPainter &painter, const QRectF &body, qreal hover)
 {
-    const SettingsPalette &s = currentTheme().settings;
+    const Theme &theme = currentTheme();
+    const SettingsPalette &s = theme.settings;
     const QRectF frame = body.adjusted(0.5, 0.5, -0.5, -0.5);
-    const QPainterPath path = roundedPath(frame, cornerRadius());
+    const QPainterPath path = roundedPath(frame, 12);
     const bool warning = m_variant == Variant::Warning;
-    if (warning) {
-        painter.fillPath(path, s.warnFillStart);
-    } else {
-        painter.fillPath(path, s.cardFill);
-    }
-    painter.setPen(QPen(warning ? blend(s.warnBorder, s.warnHoverBorder, hover) : blend(s.cardBorder, s.cardHoverBorder, hover), 1));
+    painter.fillPath(path, warning ? s.warnFillStart : s.cardFill);
+    painter.setPen(QPen(warning ? s.warnBorder : blend(s.cardBorder, s.cardHoverBorder, hover), 1));
     painter.setBrush(Qt::NoBrush);
     painter.drawPath(path);
 
     const QRectF tile(body.left() + kPadding, body.center().y() - kTile / 2.0, kTile, kTile);
-    ShadowPainter::paint(painter, tile, kTileRadius, warning ? s.warnTileShadow : s.tileShadow);
-    painter.fillPath(roundedPath(tile, kTileRadius), warning ? s.warnTileStart : s.tileStart);
+    painter.fillPath(roundedPath(tile, kTileRadius), warning ? s.warnTileStart : s.subtleFill);
     painter.drawPixmap(QPointF(tile.center().x() - kGlyph / 2.0, tile.center().y() - kGlyph / 2.0),
-                       IconCache::pixmap(m_iconId, kGlyph, s.tileGlyph, devicePixelRatioF()));
+                       IconCache::pixmap(m_iconId, kGlyph, warning ? s.tileGlyph : theme.fontColor,
+                                         devicePixelRatioF()));
+    if (m_modified && m_title) {
+        const QRect titleRect = m_title->geometry();
+        const int textW = m_title->fontMetrics().horizontalAdvance(m_title->text());
+        const qreal dotX = titleRect.left() + textW + 11.0;
+        const qreal dotY = titleRect.center().y();
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(s.warnText);
+        painter.drawEllipse(QRectF(dotX - 4.0, dotY - 4.0, 8.0, 8.0));
+    }
 }
 
 }  // namespace sky

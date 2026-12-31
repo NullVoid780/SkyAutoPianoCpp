@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <string>
+#include <vector>
 
 #include <QList>
 #include <QUrl>
@@ -10,6 +11,7 @@
 #include "model/toast.hpp"
 #include "services/settings/shortcut_service.hpp"
 #include "ui/main_window/library_model.hpp"
+#include "ui/theme_catalog.hpp"
 
 class QLabel;
 class QPushButton;
@@ -36,6 +38,8 @@ class PlaylistPicker;
 class PlaylistService;
 class PlaylistsView;
 class RecentService;
+class SeasonalOptInDialog;
+class SeasonalOverlay;
 class SheetActionsMenu;
 class SkyStatusChip;
 class StateCard;
@@ -65,12 +69,22 @@ public:
     void applyConfig();
     void bringToFront();
     void setSkyStatus(const QString &text, int tone, const QString &tip);
+    void showSeasonalBanner(const QString &themeId, const QString &themeName);
+    void hideSeasonalBanner();
+    void showSeasonalOptIn();
+    void showSeasonalPicker(const std::vector<ThemeDefinition> &themes);
+    void setSeasonalEffectsEnabled(bool enabled);
+    void celebrateSeasonal();
 
 signals:
     void settingsRequested();
     void themeToggleRequested();
     void editorRequested(int libraryIndex);
     void shortcutsSuspended(bool suspended);
+    void seasonalBannerAccepted(const QString &themeId);
+    void seasonalBannerDismissed(const QString &themeId);
+    void seasonalOptInDecided(bool enable);
+    void seasonalPickerDecided(const QString &themeId, const std::vector<QString> &shownIds);
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
@@ -112,6 +126,11 @@ private:
     QLabel *m_heading = nullptr;
     SkyStatusChip *m_sky = nullptr;
     ExpandableSearch *m_search = nullptr;
+    QWidget *m_seasonalBanner = nullptr;
+    QLabel *m_seasonalBannerText = nullptr;
+    QPushButton *m_seasonalBannerTry = nullptr;
+    ExpandReveal *m_seasonalBannerReveal = nullptr;
+    QString m_seasonalBannerId;
     QStackedWidget *m_pages = nullptr;
     QWidget *m_localPage = nullptr;
     PlaylistDetailBar *m_detailBar = nullptr;
@@ -132,8 +151,10 @@ private:
     SheetActionsMenu *m_menu = nullptr;
     PlaylistPicker *m_picker = nullptr;
     ConfirmPopup *m_confirm = nullptr;
+    SeasonalOptInDialog *m_seasonalOptIn = nullptr;
     ToastHost *m_toasts = nullptr;
     DropOverlay *m_dropOverlay = nullptr;
+    SeasonalOverlay *m_seasonal = nullptr;
 
     LibraryTab m_tab = LibraryTab::AllSongs;
     std::string m_activePlaylistId;

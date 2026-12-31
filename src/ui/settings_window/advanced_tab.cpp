@@ -9,6 +9,7 @@
 #include <cstdlib>
 
 #include "core/translator.hpp"
+#include "ui/settings_window/settings_group.hpp"
 #include "ui/settings_window/tab_header.hpp"
 #include "ui/theme_manager.hpp"
 #include "ui/widgets/action_button.hpp"
@@ -21,9 +22,7 @@ namespace sky {
 namespace {
 
 constexpr int kHeaderGap = 20;
-constexpr int kRowGap = 12;
-constexpr int kGroupGap = 28;
-constexpr int kGroupTitleGap = 10;
+constexpr int kGroupGap = 22;
 
 constexpr std::array<int, 6> kPressOptions = {AdvancedConfig::kAutomatic, 20, 30, 45, 60, 80};
 constexpr std::array<int, 6> kChordOptions = {AdvancedConfig::kAutomatic, 0, 3, 6, 10, 15};
@@ -48,12 +47,6 @@ int closestIndex(const std::array<int, N> &options, int value) {
 template <std::size_t N>
 int optionAt(const std::array<int, N> &options, int index) {
     return options[static_cast<std::size_t>(std::clamp(index, 0, static_cast<int>(N) - 1))];
-}
-
-QLabel *groupTitle(const QString &text, QWidget *parent) {
-    auto *title = new QLabel(text, parent);
-    title->setObjectName(QStringLiteral("ThemeGroupTitle"));
-    return title;
 }
 
 }  // namespace
@@ -85,15 +78,15 @@ AdvancedTab::AdvancedTab(QWidget *parent)
     }
     m_chordSpread->setAccessibleName(tr("Chord Spread"));
 
-    auto *press = new SettingsRow(
+    m_pressRow = new SettingsRow(
         QStringLiteral("keyboard"), tr("Key Press Length"),
         tr("How long each key stays pressed. Try a longer time if notes get skipped."),
         m_pressLength, this);
-    auto *chord =
+    m_chordRow =
         new SettingsRow(QStringLiteral("music-note-list"), tr("Chord Spread"),
                         tr("Press chord keys slightly apart. Helps when a chord misses a note."),
                         m_chordSpread, this);
-    auto *onlyInSky =
+    m_onlyInSkyRow =
         new SettingsRow(QStringLiteral("shield-check"), tr("Shortcuts Only in Sky"),
                         tr("Turn shortcuts off while you're using other apps."), m_onlyInSky, this);
     auto *logsButton =
@@ -107,9 +100,9 @@ AdvancedTab::AdvancedTab(QWidget *parent)
     }
     m_keepLogs->setAccessibleName(tr("Log Files to Keep"));
     m_keepCrashes->setAccessibleName(tr("Crash Reports to Keep"));
-    auto *keepLogs = new SettingsRow(QStringLiteral("list"), tr("Log Files to Keep"),
-                                     tr("Older log files are deleted."), m_keepLogs, this);
-    auto *keepCrashes =
+    m_keepLogsRow = new SettingsRow(QStringLiteral("list"), tr("Log Files to Keep"),
+                                    tr("Older log files are deleted."), m_keepLogs, this);
+    m_keepCrashesRow =
         new SettingsRow(QStringLiteral("bug"), tr("Crash Reports to Keep"),
                         tr("Older crash reports are deleted."), m_keepCrashes, this);
     auto *resetButton = new ActionButton(ActionButton::Kind::Subtle,
@@ -119,29 +112,25 @@ AdvancedTab::AdvancedTab(QWidget *parent)
         tr("Go back to the default settings. Your songs, playlists and themes are kept."),
         resetButton, this);
 
+    auto *timingGroup = new SettingsGroup(tr("Playback Timing"), this);
+    timingGroup->addRows({m_pressRow, m_chordRow});
+
+    auto *shortcutGroup = new SettingsGroup(tr("Shortcuts"), this);
+    shortcutGroup->addRow(m_onlyInSkyRow);
+
+    auto *troubleGroup = new SettingsGroup(tr("Troubleshooting"), this);
+    troubleGroup->addRows({logs, m_keepLogsRow, m_keepCrashesRow, reset});
+
     auto *column = new QVBoxLayout(this);
     column->setContentsMargins(0, 0, 0, 0);
     column->setSpacing(0);
     column->addWidget(header);
     column->addSpacing(kHeaderGap);
-    const auto group = [&](const QString &title, std::initializer_list<SettingsRow *> rows,
-                           bool last) {
-        column->addWidget(groupTitle(title, this));
-        column->addSpacing(kGroupTitleGap);
-        int index = 0;
-        for (SettingsRow *row : rows) {
-            column->addWidget(row);
-            if (++index < static_cast<int>(rows.size())) {
-                column->addSpacing(kRowGap);
-            }
-        }
-        if (!last) {
-            column->addSpacing(kGroupGap);
-        }
-    };
-    group(tr("Playback Timing"), {press, chord}, false);
-    group(tr("Shortcuts"), {onlyInSky}, false);
-    group(tr("Troubleshooting"), {logs, keepLogs, keepCrashes, reset}, true);
+    column->addWidget(timingGroup);
+    column->addSpacing(kGroupGap);
+    column->addWidget(shortcutGroup);
+    column->addSpacing(kGroupGap);
+    column->addWidget(troubleGroup);
     column->addStretch();
 
     connect(logsButton, &QAbstractButton::clicked, this, &AdvancedTab::logFolderRequested);
@@ -175,6 +164,18 @@ void AdvancedTab::collect(Config &config) const {
     config.advanced.shortcutsOnlyInSky = m_onlyInSky->isChecked();
     config.advanced.keepLogFiles = optionAt(kKeepOptions, m_keepLogs->currentIndex());
     config.advanced.keepCrashReports = optionAt(kKeepOptions, m_keepCrashes->currentIndex());
+}
+
+void AdvancedTab::updateModified(const Config &saved) {
+    const AdvancedConfig &s = saved.advanced;
+    m_pressRow->setModified(optionAt(kPressOptions, m_pressLength->currentIndex()) != s.pressMs);
+    m_chordRow->setModified(optionAt(kChordOptions, m_chordSpread->currentIndex()) !=
+                            s.chordSpreadMs);
+    m_onlyInSkyRow->setModified(m_onlyInSky->isChecked() != s.shortcutsOnlyInSky);
+    m_keepLogsRow->setModified(optionAt(kKeepOptions, m_keepLogs->currentIndex()) !=
+                               s.keepLogFiles);
+    m_keepCrashesRow->setModified(optionAt(kKeepOptions, m_keepCrashes->currentIndex()) !=
+                                  s.keepCrashReports);
 }
 
 }  // namespace sky

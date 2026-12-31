@@ -14,11 +14,13 @@
 #include "platform/file_dialog.hpp"
 #include "ui/widgets/action_button.hpp"
 #include "ui/widgets/settings_row.hpp"
+#include "ui/settings_window/settings_group.hpp"
 #include "ui/settings_window/tab_header.hpp"
 #include "ui/settings_window/theme_builder.hpp"
 #include "ui/theme_manager.hpp"
 #include "ui/widgets/confirm_popup.hpp"
 #include "ui/widgets/select_box.hpp"
+#include "ui/widgets/toggle_switch.hpp"
 
 namespace sky {
 
@@ -127,6 +129,9 @@ ThemesTab::ThemesTab(ThemeController &themes, QWidget *parent)
     header->addAction(importButton);
     header->addAction(newButton);
 
+    m_seasonalTitle = new QLabel(tr("Seasonal Themes"), m_gallery);
+    m_seasonalTitle->setObjectName(QStringLiteral("ThemeGroupTitle"));
+    m_seasonal = new ThemeGrid(m_gallery);
     auto *builtInTitle = new QLabel(tr("Built-in Themes"), m_gallery);
     builtInTitle->setObjectName(QStringLiteral("ThemeGroupTitle"));
     auto *customTitle = new QLabel(tr("Your Themes"), m_gallery);
@@ -140,15 +145,40 @@ ThemesTab::ThemesTab(ThemeController &themes, QWidget *parent)
     m_modeChoice->addOption(tr("Follow Windows"), tr("Matches the light or dark mode of Windows"));
     m_modeChoice->addOption(tr("Always light"), tr("Uses the light version of your theme"));
     m_modeChoice->addOption(tr("Always dark"), tr("Uses the dark version of your theme"));
+    m_modeChoice->addOption(tr("Auto (day / night)"),
+                            tr("Light from 6:00 AM to 6:00 PM, dark at night"));
     m_modeChoice->setAccessibleName(tr("Light or Dark"));
     auto *modeRow = new SettingsRow(QStringLiteral("sun"), tr("Light or Dark"),
                                     tr("Follow Windows, or always use one. The sun and moon button also "
                                                    "switches it."),
                                     m_modeChoice, m_gallery);
 
+    m_seasonalToggle = new ToggleSwitch(m_gallery);
+    m_seasonalToggle->setAccessibleName(tr("Seasonal Themes"));
+    auto *seasonalRow = new SettingsRow(
+        QStringLiteral("palette"), tr("Seasonal Themes"),
+        tr("Show holiday themes and seasonal prompts when a season is active."),
+        m_seasonalToggle, m_gallery);
+
+    m_effectsToggle = new ToggleSwitch(m_gallery);
+    m_effectsToggle->setAccessibleName(tr("Live Seasonal Effects"));
+    auto *effectsRow = new SettingsRow(
+        QStringLiteral("eye"), tr("Live Seasonal Effects"),
+        tr("Show falling particles and holiday decorations on seasonal themes."),
+        m_effectsToggle, m_gallery);
+
+    auto *appearanceGroup = new SettingsGroup(tr("Appearance"), m_gallery);
+    appearanceGroup->addRow(modeRow);
+    appearanceGroup->addRow(seasonalRow);
+    appearanceGroup->addRow(effectsRow);
+
     galleryColumn->addWidget(header);
     galleryColumn->addSpacing(kHeaderGap);
-    galleryColumn->addWidget(modeRow);
+    galleryColumn->addWidget(appearanceGroup);
+    galleryColumn->addSpacing(kGroupGap);
+    galleryColumn->addWidget(m_seasonalTitle);
+    galleryColumn->addSpacing(kTitleGap);
+    galleryColumn->addWidget(m_seasonal);
     galleryColumn->addSpacing(kGroupGap);
     galleryColumn->addWidget(builtInTitle);
     galleryColumn->addSpacing(kTitleGap);
@@ -175,15 +205,47 @@ ThemesTab::ThemesTab(ThemeController &themes, QWidget *parent)
     connect(&m_themes, &ThemeController::activeChanged, this, &ThemesTab::refreshActive);
     connect(&m_themes, &ThemeController::activeChanged, this, &ThemesTab::refreshModeChoice);
     connect(&m_themes, &ThemeController::followSystemChanged, this, &ThemesTab::refreshModeChoice);
+    connect(&m_themes, &ThemeController::autoByTimeChanged, this, &ThemesTab::refreshModeChoice);
+    connect(&m_themes, &ThemeController::seasonalEffectsChanged, this,
+            &ThemesTab::refreshEffectsToggle);
+    connect(&m_themes, &ThemeController::seasonalThemesEnabledChanged, this,
+            &ThemesTab::refreshSeasonalVisibility);
     connect(m_modeChoice, &SelectBox::currentIndexChanged, this, [this](int index) {
         if (index == 0) {
             m_themes.setFollowSystem(true);
+        } else if (index == 3) {
+            m_themes.setAutoByTime(true);
         } else {
             m_themes.setKind(index == 2 ? AppTheme::Dark : AppTheme::Light);
         }
         refreshModeChoice();
     });
+    connect(m_seasonalToggle, &ToggleSwitch::toggled, this,
+            [this](bool checked) { m_themes.setSeasonalThemesEnabled(checked); });
+    connect(m_effectsToggle, &ToggleSwitch::toggled, this,
+            [this](bool checked) { m_themes.setSeasonalEffectsEnabled(checked); });
     refreshModeChoice();
+    refreshEffectsToggle();
+
+    std::vector<ThemeCard *> seasonalCards;
+    const bool showAllSeasonal = qEnvironmentVariable("SKY_ALL_SEASONAL_THEMES") == QLatin1String("1");
+    if (showAllSeasonal) {
+        for (const ThemeDefinition &definition : seasonalThemes()) {
+            auto *card = new ThemeCard(definition);
+            connect(card, &QAbstractButton::clicked, this, [this, id = definition.id] { m_themes.select(id); });
+            connect(card, &ThemeCard::actionRequested, this, &ThemesTab::onCardAction);
+            seasonalCards.push_back(card);
+        }
+    } else {
+        for (const ThemeDefinition *definition : activeSeasonalThemes()) {
+            auto *card = new ThemeCard(*definition);
+            connect(card, &QAbstractButton::clicked, this, [this, id = definition->id] { m_themes.select(id); });
+            connect(card, &ThemeCard::actionRequested, this, &ThemesTab::onCardAction);
+            seasonalCards.push_back(card);
+        }
+    }
+    m_seasonal->setCards(std::move(seasonalCards));
+    refreshSeasonalVisibility();
 
     std::vector<ThemeCard *> builtInCards;
     for (const ThemeDefinition &definition : builtInThemes()) {
@@ -214,7 +276,10 @@ void ThemesTab::rebuild()
 void ThemesTab::refreshActive()
 {
     const QString active = m_themes.activeId();
-    for (ThemeGrid *grid : {m_builtIn, m_custom}) {
+    for (ThemeGrid *grid : {m_seasonal, m_builtIn, m_custom}) {
+        if (!grid) {
+            continue;
+        }
         for (ThemeCard *card : grid->cards()) {
             card->setActive(card->themeId() == active);
         }
@@ -345,7 +410,42 @@ ConfirmPopup *ThemesTab::confirm()
 void ThemesTab::refreshModeChoice()
 {
     const QSignalBlocker blocker(m_modeChoice);
-    m_modeChoice->setCurrentIndex(m_themes.followsSystem() ? 0 : (m_themes.kind() == AppTheme::Dark ? 2 : 1));
+    int idx = 1;
+    if (m_themes.autoByTime()) {
+        idx = 3;
+    } else if (m_themes.followsSystem()) {
+        idx = 0;
+    } else if (m_themes.kind() == AppTheme::Dark) {
+        idx = 2;
+    }
+    m_modeChoice->setCurrentIndex(idx);
+}
+
+void ThemesTab::refreshEffectsToggle()
+{
+    if (!m_effectsToggle) {
+        return;
+    }
+    m_effectsToggle->setCheckedImmediately(m_themes.seasonalEffectsEnabled());
+}
+
+void ThemesTab::refreshSeasonalVisibility()
+{
+    const bool enabled = m_themes.seasonalThemesEnabled();
+    const bool debugAll = qEnvironmentVariable("SKY_ALL_SEASONAL_THEMES") == QLatin1String("1");
+    if (m_seasonalToggle) {
+        m_seasonalToggle->setCheckedImmediately(enabled);
+    }
+    if (m_effectsToggle) {
+        m_effectsToggle->setEnabled(enabled || debugAll);
+    }
+    const bool showGallery = (enabled || debugAll) && m_seasonal && !m_seasonal->cards().empty();
+    if (m_seasonalTitle) {
+        m_seasonalTitle->setVisible(showGallery);
+    }
+    if (m_seasonal) {
+        m_seasonal->setVisible(showGallery);
+    }
 }
 
 void ThemesTab::notify(ToastType type, const std::string &message)

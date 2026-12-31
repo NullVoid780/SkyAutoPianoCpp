@@ -12,7 +12,7 @@ public:
 
 protected:
     void paintCard(QPainter &painter, const QRectF &body, qreal hover) override;
-    qreal cornerRadius() const override { return 16; }
+    qreal cornerRadius() const override { return 12; }
 };
 
 }  // namespace sky

@@ -15,6 +15,7 @@
 #include "ui/render/icon_cache.hpp"
 #include "ui/render/paint_utils.hpp"
 #include "ui/theme_manager.hpp"
+#include "ui/widgets/badge.hpp"
 
 namespace sky {
 
@@ -36,6 +37,7 @@ constexpr qreal kCompactTileRadius = 10;
 constexpr int kCompactTileGlyph = 20;
 constexpr int kIconGap = 16;
 constexpr int kTitleGap = 3;
+constexpr int kBadgeGap = 8;
 
 }  // namespace
 
@@ -44,6 +46,7 @@ SettingsRow::SettingsRow(const QString &iconId, const QString &title, const QStr
     : QWidget(parent),
       m_iconId(iconId),
       m_iconSpace(new QWidget(this)),
+      m_titleRow(new QHBoxLayout()),
       m_hover(new HoverTracker(this, kHoverMs, Easing::Ease)),
       m_modifiedAnim(new QVariantAnimation(this))
 {
@@ -57,9 +60,13 @@ SettingsRow::SettingsRow(const QString &iconId, const QString &title, const QStr
     m_description->setObjectName(QStringLiteral("SettingsRowDescription"));
     m_description->setWordWrap(true);
 
+    m_titleRow->setContentsMargins(0, 0, 0, 0);
+    m_titleRow->setSpacing(kBadgeGap);
+    m_titleRow->addWidget(m_title);
+    m_titleRow->addStretch();
     auto *copy = new QVBoxLayout();
     copy->setSpacing(kTitleGap);
-    copy->addWidget(m_title);
+    copy->addLayout(m_titleRow);
     copy->addWidget(m_description);
 
     auto *row = new QHBoxLayout(this);
@@ -94,6 +101,20 @@ void SettingsRow::setTitle(const QString &title)
 void SettingsRow::setDescription(const QString &description)
 {
     m_description->setText(description);
+}
+
+void SettingsRow::setBadge(const QString &text)
+{
+    if (m_badge) {
+        delete m_badge;
+        m_badge = nullptr;
+    }
+    if (text.isEmpty()) {
+        return;
+    }
+    m_badge = new Badge(text, this);
+    m_badge->setAttribute(Qt::WA_TransparentForMouseEvents);
+    m_titleRow->insertWidget(1, m_badge, 0, Qt::AlignVCenter);
 }
 
 void SettingsRow::setIconTile(std::function<QColor()> fill, std::function<QColor()> glyph)
@@ -216,9 +237,9 @@ void SettingsRow::paintEvent(QPaintEvent *)
     const qreal modProgress = m_modifiedProgress;
     if (modProgress > 0.01) {
         const QRect titleRect = m_title->geometry();
-        const int titleTextW = m_title->fontMetrics().horizontalAdvance(m_title->text());
-        const qreal dotX = std::min(static_cast<qreal>(titleRect.left() + titleTextW + 11),
-                                    static_cast<qreal>(titleRect.right() - 6));
+        const QRect anchorRect = m_badge ? m_badge->geometry() : titleRect;
+        const qreal dotX = std::min(static_cast<qreal>(anchorRect.right() + 11),
+                                    static_cast<qreal>(m_description->geometry().right() - 6));
         const qreal d = 8.0 * modProgress;
         painter.setPen(Qt::NoPen);
         painter.setBrush(withAlpha(s.warnText, modProgress));

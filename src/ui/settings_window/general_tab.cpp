@@ -75,12 +75,15 @@ GeneralTab::GeneralTab(QWidget *parent)
         tr("Only press keys while the instrument is open in Sky. Opening chat or a menu pauses "
            "the song, and it carries on when the instrument is back."),
         m_pauseWhenInstrumentClosed, this);
+    m_instrumentRow->setBadge(tr("Beta"));
     m_testDetection =
         new ActionButton(ActionButton::Kind::Subtle, QStringLiteral("eye"), tr("Test"), this);
     m_detectionRow = new SettingsRow(
         QStringLiteral("info-circle"), tr("Instrument Detection"),
-        tr("Switch to Sky with an instrument open, or click Test to check right now."),
+        tr("Beta: this feature doesn't work properly yet. You can still turn it on above or "
+           "click Test to try it."),
         m_testDetection, this);
+    m_detectionRow->setBadge(tr("Beta"));
     m_miniPlayerRow = new SettingsRow(
         QStringLiteral("play-circle"), tr("Floating Mini Player"),
         tr("Keep a small player above other windows while a song is picked. It never takes "

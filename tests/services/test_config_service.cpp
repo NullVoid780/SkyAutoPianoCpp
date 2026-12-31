@@ -295,20 +295,44 @@ TEST_CASE("log and crash report limits default to ten and stay in range")
     CHECK(imported.value()["advanced"]["keepCrashReports"] == AdvancedConfig::kDefaultKept);
 }
 
-TEST_CASE("pausing while the instrument is closed is on unless turned off")
+TEST_CASE("instrument detection starts off and older enabled configs reset once")
 {
-    CHECK(ConfigService::fromJson(OrderedJson::object()).panel.pauseWhenInstrumentClosed);
-    CHECK(ConfigService::fromJson(ConfigService::defaults()).panel.pauseWhenInstrumentClosed);
-    CHECK_FALSE(ConfigService::fromJson(OrderedJson::parse(R"({"panel": {"pauseWhenInstrumentClosed": false}})"))
-                    .panel.pauseWhenInstrumentClosed);
+    ensureCoreApp();
+    CHECK_FALSE(ConfigService::fromJson(OrderedJson::object()).panel.pauseWhenInstrumentClosed);
+    CHECK_FALSE(ConfigService::fromJson(ConfigService::defaults()).panel.pauseWhenInstrumentClosed);
+    CHECK(ConfigService::fromJson(OrderedJson::parse(R"({"panel": {"pauseWhenInstrumentClosed": true}})"))
+              .panel.pauseWhenInstrumentClosed);
+
+    TempDir dir;
+    const auto file = dir.path() / "config.json";
+    writeFile(file, R"({"panel": {"pauseWhenInstrumentClosed": true}})");
+    ConfigService migrated(dir.path());
+    migrated.load();
+    CHECK_FALSE(migrated.panel().pauseWhenInstrumentClosed);
+    CHECK(migrated.raw()["configVersion"] == 2);
+    CHECK(readFile(file).find("\"pauseWhenInstrumentClosed\": false") != std::string::npos);
+
+    OrderedJson enable = OrderedJson::object();
+    enable["pauseWhenInstrumentClosed"] = true;
+    migrated.updatePanel(enable);
+    CHECK(migrated.panel().pauseWhenInstrumentClosed);
+    ConfigService reloaded(dir.path());
+    reloaded.load();
+    CHECK(reloaded.panel().pauseWhenInstrumentClosed);
 
     const OrderedJson current = ConfigService::defaults();
-    auto off = ConfigService::normalizeImported(current, OrderedJson::parse(R"({"panel": {"pauseWhenInstrumentClosed": false}})"));
+    auto off = ConfigService::normalizeImported(
+        current, OrderedJson::parse(R"({"panel": {"pauseWhenInstrumentClosed": false}})"));
     REQUIRE(off.ok());
     CHECK(off.value()["panel"]["pauseWhenInstrumentClosed"] == false);
-    auto garbage = ConfigService::normalizeImported(current, OrderedJson::parse(R"({"panel": {"pauseWhenInstrumentClosed": "no"}})"));
+    auto on = ConfigService::normalizeImported(
+        current, OrderedJson::parse(R"({"panel": {"pauseWhenInstrumentClosed": true}})"));
+    REQUIRE(on.ok());
+    CHECK(on.value()["panel"]["pauseWhenInstrumentClosed"] == true);
+    auto garbage = ConfigService::normalizeImported(
+        current, OrderedJson::parse(R"({"panel": {"pauseWhenInstrumentClosed": "no"}})"));
     REQUIRE(garbage.ok());
-    CHECK(garbage.value()["panel"]["pauseWhenInstrumentClosed"] == true);
+    CHECK(garbage.value()["panel"]["pauseWhenInstrumentClosed"] == false);
 }
 
 TEST_CASE("the floating mini player remembers its switch and position")

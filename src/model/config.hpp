@@ -16,7 +16,7 @@ struct PanelConfig {
     bool autoSave = true;
     bool minimizeOnPlay = true;
     bool pauseWhenUnfocused = true;
-    bool pauseWhenInstrumentClosed = true;
+    bool pauseWhenInstrumentClosed = false;
     bool miniPlayer = true;
     std::optional<int> miniPlayerX;
     std::optional<int> miniPlayerY;

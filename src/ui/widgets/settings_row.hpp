@@ -5,11 +5,13 @@
 #include <QColor>
 #include <QWidget>
 
+class QHBoxLayout;
 class QLabel;
 class QVariantAnimation;
 
 namespace sky {
 
+class Badge;
 class HoverTracker;
 
 class SettingsRow final : public QWidget {
@@ -22,6 +24,7 @@ public:
     void setIconTile(std::function<QColor()> fill, std::function<QColor()> glyph);
     void setDescription(const QString &description);
     void setTitle(const QString &title);
+    void setBadge(const QString &text);
     void setCompact(bool compact);
     void setGroupCorners(bool roundTop, bool roundBottom, qreal radius);
     void setModified(bool modified);
@@ -36,8 +39,10 @@ private:
     std::function<QColor()> m_tileFill;
     std::function<QColor()> m_tileGlyph;
     QWidget *m_iconSpace;
+    QHBoxLayout *m_titleRow;
     QLabel *m_title;
     QLabel *m_description;
+    Badge *m_badge = nullptr;
     HoverTracker *m_hover = nullptr;
     QVariantAnimation *m_modifiedAnim = nullptr;
     qreal m_modifiedProgress = 0.0;

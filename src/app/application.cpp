@@ -1015,7 +1015,17 @@ void Application::showQuickStart() {
             }
         });
         connect(m_quickStart, &QuickStart::finished, this,
-                [this] { m_uiState->setQuickStartDone(); });
+                [this] {
+                    m_uiState->setQuickStartDone();
+                    if (m_themes->shouldShowSeasonalOptIn() && !m_changelog->isVisible()) {
+                        QTimer::singleShot(0, this, [this] {
+                            if (m_themes->shouldShowSeasonalOptIn() && m_uiState->quickStartDone() &&
+                                !(m_changelog && m_changelog->isVisible())) {
+                                m_mainWindow->showSeasonalOptIn();
+                            }
+                        });
+                    }
+                });
         connect(m_quickStart, &QuickStart::legacyImportRequested, this,
                 [this] { (void)m_legacy->importPendingQuickStartPlan(); });
         connect(m_quickStart, &QuickStart::legacyFolderRequested, this, [this] {

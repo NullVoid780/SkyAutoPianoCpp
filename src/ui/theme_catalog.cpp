@@ -340,7 +340,8 @@ ThemeColors toColors(ColorList colors)
     return result;
 }
 
-ThemeDefinition preset(const char *id, const char *name, ColorList light, ColorList dark)
+ThemeDefinition preset(const char *id, const char *name, ColorList light, ColorList dark,
+                       SeasonalEffect effect = SeasonalEffect::None)
 {
     ThemeDefinition definition;
     definition.id = QString::fromLatin1(id);
@@ -348,6 +349,7 @@ ThemeDefinition preset(const char *id, const char *name, ColorList light, ColorL
     definition.light = toColors(light);
     definition.dark = toColors(dark);
     definition.builtIn = true;
+    definition.seasonalEffect = effect;
     return definition;
 }
 
@@ -477,6 +479,214 @@ std::vector<ThemeDefinition> makeBuiltIns()
     return themes;
 }
 
+struct SeasonalWindow {
+    const char *id;
+    int startMonth;
+    int startDay;
+    int endMonth;
+    int endDay;
+};
+
+constexpr SeasonalWindow kSeasonalWindows[] = {
+    {"builtin-seasonal-christmas", 12, 1, 1, 2},
+    {"builtin-seasonal-newyear", 12, 28, 1, 7},
+    {"builtin-seasonal-lunar", 1, 20, 2, 20},
+    {"builtin-seasonal-valentine", 2, 7, 2, 16},
+    {"builtin-seasonal-spring", 3, 20, 4, 25},
+    {"builtin-seasonal-rain", 4, 26, 6, 14},
+    {"builtin-seasonal-summer", 6, 15, 8, 31},
+    {"builtin-seasonal-halloween", 10, 15, 11, 2},
+    {"builtin-seasonal-autumn", 11, 10, 11, 30},
+};
+
+bool inSeasonalWindow(const SeasonalWindow &w, const QDate &date)
+{
+    const int md = date.month() * 100 + date.day();
+    const int start = w.startMonth * 100 + w.startDay;
+    const int end = w.endMonth * 100 + w.endDay;
+    if (start <= end) {
+        return md >= start && md <= end;
+    }
+    return md >= start || md <= end;
+}
+
+std::vector<ThemeDefinition> makeSeasonal()
+{
+    std::vector<ThemeDefinition> themes;
+    themes.push_back(preset(
+        "builtin-seasonal-christmas", trNoop("Christmas"),
+        {{"app.surface", "#f8fbf8"},       {"app.text", "#1e3327"},        {"app.accent", "#c62828"},
+         {"main.window", "#f1f6f1"},       {"main.searchFill", "#e2ece3"}, {"main.searchText", "#1e3327"},
+         {"card.fill", "#ffffff"},         {"card.edge", "#c8decb"},       {"footer.fill", "#ffffff"},
+         {"footer.edge", "#c8decb"},       {"footer.track", "#c8decb"},    {"footer.played", "#c62828"},
+         {"footer.handle", "#2e7d32"},     {"footer.play", "#c62828"},     {"footer.speedFill", "#e2ece3"},
+         {"footer.speedText", "#1e3327"},  {"drawer.fill", "#f4f9f4"},     {"drawer.activeStart", "#2e7d32"},
+         {"card.favorite", "#c62828"},     {"settings.content", "#f5faf5"}, {"settings.sidebar", "#ffffff"},
+         {"settings.card", "#eaf3eb"},     {"settings.cardBorder", "#c8decb"}, {"editor.accent", "#c62828"}},
+        {{"app.surface", "#16241c"},       {"app.text", "#eef5ef"},        {"app.accent", "#ef5350"},
+         {"main.window", "#101b15"},       {"main.searchFill", "#1b2c22"}, {"card.fill", "#192a20"},
+         {"card.edge", "#2d4a39"},         {"footer.fill", "#132018"},     {"footer.edge", "#2d4a39"},
+         {"footer.track", "#2f4f3c"},      {"footer.played", "#ef5350"},   {"footer.handle", "#f5c542"},
+         {"footer.play", "#c62828"},       {"footer.speedFill", "#1b2c22"}, {"drawer.fill", "#132018"},
+         {"drawer.activeStart", "#2e7d32"}, {"popup.menuFill", "#192a20"}, {"settings.content", "#142119"},
+         {"settings.sidebar", "#101b15"},  {"settings.card", "#1b2c22"},   {"settings.cardBorder", "#2d4a39"},
+         {"editor.window", "#142119"},     {"editor.accent", "#ef5350"}},
+        SeasonalEffect::Snow));
+    themes.push_back(preset(
+        "builtin-seasonal-newyear", trNoop("New Year"),
+        {{"app.surface", "#fbf9f2"},       {"app.text", "#1d2238"},        {"app.accent", "#c5941f"},
+         {"main.window", "#f3efe2"},       {"main.searchFill", "#e8e1cc"}, {"main.searchText", "#1d2238"},
+         {"card.fill", "#ffffff"},         {"card.edge", "#dfd3b2"},       {"footer.fill", "#ffffff"},
+         {"footer.edge", "#dfd3b2"},       {"footer.track", "#d9ccb0"},    {"footer.played", "#c5941f"},
+         {"footer.handle", "#a67910"},     {"footer.play", "#c5941f"},     {"footer.speedFill", "#e8e1cc"},
+         {"footer.speedText", "#1d2238"},  {"drawer.fill", "#f7f3e8"},     {"drawer.activeStart", "#1d2238"},
+         {"settings.content", "#faf7ef"},  {"settings.sidebar", "#ffffff"}, {"settings.card", "#f1ebdc"},
+         {"settings.cardBorder", "#dfd3b2"}, {"editor.accent", "#c5941f"}},
+        {{"app.surface", "#15192d"},       {"app.text", "#f5f1e4"},        {"app.accent", "#f2c14e"},
+         {"main.window", "#0e1121"},       {"main.searchFill", "#1a1f38"}, {"card.fill", "#181d34"},
+         {"card.edge", "#32385a"},         {"footer.fill", "#111527"},     {"footer.edge", "#32385a"},
+         {"footer.track", "#33395a"},      {"footer.played", "#f2c14e"},   {"footer.handle", "#ffe082"},
+         {"footer.play", "#d9a520"},       {"footer.speedFill", "#1a1f38"}, {"drawer.fill", "#111527"},
+         {"drawer.activeStart", "#3d4675"}, {"popup.menuFill", "#181d34"}, {"settings.content", "#131729"},
+         {"settings.sidebar", "#0e1121"},  {"settings.card", "#1b203a"},   {"settings.cardBorder", "#32385a"},
+         {"editor.window", "#131729"},     {"editor.accent", "#f2c14e"}},
+        SeasonalEffect::Confetti));
+    themes.push_back(preset(
+        "builtin-seasonal-valentine", trNoop("Valentine's Day"),
+        {{"app.surface", "#fff7f9"},       {"app.text", "#421e2b"},        {"app.accent", "#e11d64"},
+         {"main.window", "#fdedf2"},       {"main.searchFill", "#fad9e4"}, {"main.searchText", "#421e2b"},
+         {"card.fill", "#ffffff"},         {"card.edge", "#f5c2d3"},       {"footer.fill", "#ffffff"},
+         {"footer.edge", "#f5c2d3"},       {"footer.track", "#f0b6c9"},    {"footer.played", "#e11d64"},
+         {"footer.handle", "#be1250"},     {"footer.play", "#e11d64"},     {"footer.speedFill", "#fad9e4"},
+         {"footer.speedText", "#421e2b"},  {"drawer.fill", "#fff1f6"},     {"drawer.activeStart", "#e11d64"},
+         {"card.favorite", "#e11d64"},     {"settings.content", "#fff5f8"}, {"settings.sidebar", "#ffffff"},
+         {"settings.card", "#fce8ef"},     {"settings.cardBorder", "#f5c2d3"}, {"editor.accent", "#e11d64"}},
+        {{"app.surface", "#28151f"},       {"app.text", "#fce3ec"},        {"app.accent", "#fb5c94"},
+         {"main.window", "#1d0f17"},       {"main.searchFill", "#321a27"}, {"card.fill", "#2c1722"},
+         {"card.edge", "#4c283b"},         {"footer.fill", "#21111a"},     {"footer.edge", "#4c283b"},
+         {"footer.track", "#5c3047"},      {"footer.played", "#fb5c94"},   {"footer.handle", "#fda4c4"},
+         {"footer.play", "#e11d64"},       {"footer.speedFill", "#321a27"}, {"drawer.fill", "#21111a"},
+         {"drawer.activeStart", "#be1250"}, {"popup.menuFill", "#2c1722"}, {"settings.content", "#24131c"},
+         {"settings.sidebar", "#1d0f17"},  {"settings.card", "#311a26"},   {"settings.cardBorder", "#4c283b"},
+         {"editor.window", "#24131c"},     {"editor.accent", "#fb5c94"}},
+        SeasonalEffect::Hearts));
+    themes.push_back(preset(
+        "builtin-seasonal-spring", trNoop("Spring Blossom"),
+        {{"app.surface", "#fff9fb"},       {"app.text", "#3e2730"},        {"app.accent", "#ec709b"},
+         {"main.window", "#fcf0f4"},       {"main.searchFill", "#f7dfe7"}, {"main.searchText", "#3e2730"},
+         {"card.fill", "#ffffff"},         {"card.edge", "#f3cedb"},       {"footer.fill", "#ffffff"},
+         {"footer.edge", "#f3cedb"},       {"footer.track", "#ecc2d1"},    {"footer.played", "#ec709b"},
+         {"footer.handle", "#d44d7d"},     {"footer.play", "#ec709b"},     {"footer.speedFill", "#f7dfe7"},
+         {"footer.speedText", "#3e2730"},  {"drawer.fill", "#fff5f8"},     {"drawer.activeStart", "#ec709b"},
+         {"settings.content", "#fff7fa"},  {"settings.sidebar", "#ffffff"}, {"settings.card", "#f9e9ef"},
+         {"settings.cardBorder", "#f3cedb"}, {"editor.accent", "#d44d7d"}},
+        {{"app.surface", "#23191f"},       {"app.text", "#f7e4ec"},        {"app.accent", "#f79bb9"},
+         {"main.window", "#1a1217"},       {"main.searchFill", "#2d2028"}, {"card.fill", "#271c22"},
+         {"card.edge", "#422f3a"},         {"footer.fill", "#1e151a"},     {"footer.edge", "#422f3a"},
+         {"footer.track", "#4f3845"},      {"footer.played", "#f79bb9"},   {"footer.handle", "#fcc5d7"},
+         {"footer.play", "#ec709b"},       {"footer.speedFill", "#2d2028"}, {"drawer.fill", "#1e151a"},
+         {"drawer.activeStart", "#b54970"}, {"popup.menuFill", "#271c22"}, {"settings.content", "#21171d"},
+         {"settings.sidebar", "#1a1217"},  {"settings.card", "#2d2027"},   {"settings.cardBorder", "#422f3a"},
+         {"editor.window", "#21171d"},     {"editor.accent", "#f79bb9"}},
+        SeasonalEffect::Petals));
+    themes.push_back(preset(
+        "builtin-seasonal-halloween", trNoop("Halloween"),
+        {{"app.surface", "#fdf8f2"},       {"app.text", "#2b1d14"},        {"app.accent", "#e65c00"},
+         {"main.window", "#f5ebe0"},       {"main.searchFill", "#ebd9c5"}, {"main.searchText", "#2b1d14"},
+         {"card.fill", "#ffffff"},         {"card.edge", "#e3c5a6"},       {"footer.fill", "#ffffff"},
+         {"footer.edge", "#e3c5a6"},       {"footer.track", "#d9b796"},    {"footer.played", "#e65c00"},
+         {"footer.handle", "#b84500"},     {"footer.play", "#e65c00"},     {"footer.speedFill", "#ebd9c5"},
+         {"footer.speedText", "#2b1d14"},  {"drawer.fill", "#faf2e8"},     {"drawer.activeStart", "#6a1b9a"},
+         {"settings.content", "#fcf5ed"},  {"settings.sidebar", "#ffffff"}, {"settings.card", "#f2e5d7"},
+         {"settings.cardBorder", "#e3c5a6"}, {"editor.accent", "#e65c00"}},
+        {{"app.surface", "#1d1624"},       {"app.text", "#f5e6d3"},        {"app.accent", "#ff7a18"},
+         {"main.window", "#140f19"},       {"main.searchFill", "#271e30"}, {"card.fill", "#211929"},
+         {"card.edge", "#3e2e4d"},         {"footer.fill", "#18121f"},     {"footer.edge", "#3e2e4d"},
+         {"footer.track", "#4a355c"},      {"footer.played", "#ff7a18"},   {"footer.handle", "#ffb347"},
+         {"footer.play", "#e65c00"},       {"footer.speedFill", "#271e30"}, {"drawer.fill", "#18121f"},
+         {"drawer.activeStart", "#7b2cbf"}, {"popup.menuFill", "#211929"}, {"settings.content", "#1a1420"},
+         {"settings.sidebar", "#140f19"},  {"settings.card", "#261d30"},   {"settings.cardBorder", "#3e2e4d"},
+         {"editor.window", "#1a1420"},     {"editor.accent", "#ff7a18"}},
+        SeasonalEffect::Bats));
+    themes.push_back(preset(
+        "builtin-seasonal-autumn", trNoop("Autumn"),
+        {{"app.surface", "#fdf7f0"},       {"app.text", "#362216"},        {"app.accent", "#c95b1e"},
+         {"main.window", "#f5eadc"},       {"main.searchFill", "#ead8c3"}, {"main.searchText", "#362216"},
+         {"card.fill", "#ffffff"},         {"card.edge", "#e2c4a5"},       {"footer.fill", "#ffffff"},
+         {"footer.edge", "#e2c4a5"},       {"footer.track", "#d7b490"},    {"footer.played", "#c95b1e"},
+         {"footer.handle", "#9e4312"},     {"footer.play", "#c95b1e"},     {"footer.speedFill", "#ead8c3"},
+         {"footer.speedText", "#362216"},  {"drawer.fill", "#faf1e6"},     {"drawer.activeStart", "#c95b1e"},
+         {"settings.content", "#fbf4eb"},  {"settings.sidebar", "#ffffff"}, {"settings.card", "#f2e4d3"},
+         {"settings.cardBorder", "#e2c4a5"}, {"editor.accent", "#c95b1e"}},
+        {{"app.surface", "#231812"},       {"app.text", "#f5e3d0"},        {"app.accent", "#e8833a"},
+         {"main.window", "#1a110d"},       {"main.searchFill", "#2f2018"}, {"card.fill", "#271b14"},
+         {"card.edge", "#473124"},         {"footer.fill", "#1e140f"},     {"footer.edge", "#473124"},
+         {"footer.track", "#563b2b"},      {"footer.played", "#e8833a"},   {"footer.handle", "#f5b06e"},
+         {"footer.play", "#c95b1e"},       {"footer.speedFill", "#2f2018"}, {"drawer.fill", "#1e140f"},
+         {"drawer.activeStart", "#b54f16"}, {"popup.menuFill", "#271b14"}, {"settings.content", "#201610"},
+         {"settings.sidebar", "#1a110d"},  {"settings.card", "#2d1f17"},   {"settings.cardBorder", "#473124"},
+         {"editor.window", "#201610"},     {"editor.accent", "#e8833a"}},
+        SeasonalEffect::Leaves));
+    themes.push_back(preset(
+        "builtin-seasonal-lunar", trNoop("Lunar New Year"),
+        {{"app.surface", "#fff8f3"},       {"app.text", "#3a1612"},        {"app.accent", "#c82820"},
+         {"main.window", "#f8ebe2"},       {"main.searchFill", "#f0dad0"}, {"main.searchText", "#3a1612"},
+         {"card.fill", "#ffffff"},         {"card.edge", "#ecc2b5"},       {"footer.fill", "#ffffff"},
+         {"footer.edge", "#ecc2b5"},       {"footer.track", "#e5b6a6"},    {"footer.played", "#c82820"},
+         {"footer.handle", "#c99618"},     {"footer.play", "#c82820"},     {"footer.speedFill", "#f0dad0"},
+         {"footer.speedText", "#3a1612"},  {"drawer.fill", "#fdf2ec"},     {"drawer.activeStart", "#c82820"},
+         {"card.favorite", "#c82820"},     {"settings.content", "#fcf4ef"}, {"settings.sidebar", "#ffffff"},
+         {"settings.card", "#f7e5dc"},     {"settings.cardBorder", "#ecc2b5"}, {"editor.accent", "#c82820"}},
+        {{"app.surface", "#261212"},       {"app.text", "#faead8"},        {"app.accent", "#e34234"},
+         {"main.window", "#1a0b0b"},       {"main.searchFill", "#341818"}, {"card.fill", "#2a1414"},
+         {"card.edge", "#4f2622"},         {"footer.fill", "#1e0d0d"},     {"footer.edge", "#4f2622"},
+         {"footer.track", "#5a2b25"},      {"footer.played", "#e34234"},   {"footer.handle", "#f5c542"},
+         {"footer.play", "#c82820"},       {"footer.speedFill", "#341818"}, {"drawer.fill", "#1e0d0d"},
+         {"drawer.activeStart", "#a9201a"}, {"popup.menuFill", "#2a1414"}, {"settings.content", "#221010"},
+         {"settings.sidebar", "#1a0b0b"},  {"settings.card", "#301717"},   {"settings.cardBorder", "#4f2622"},
+         {"editor.window", "#221010"},     {"editor.accent", "#f5c542"}},
+        SeasonalEffect::Lanterns));
+    themes.push_back(preset(
+        "builtin-seasonal-rain", trNoop("Rainy Day"),
+        {{"app.surface", "#f4f7fa"},       {"app.text", "#1e2e3d"},        {"app.accent", "#3b6e8c"},
+         {"main.window", "#e8eff5"},       {"main.searchFill", "#d7e2ec"}, {"main.searchText", "#1e2e3d"},
+         {"card.fill", "#ffffff"},         {"card.edge", "#c3d3e0"},       {"footer.fill", "#ffffff"},
+         {"footer.edge", "#c3d3e0"},       {"footer.track", "#b9cbd9"},    {"footer.played", "#3b6e8c"},
+         {"footer.handle", "#2c5570"},     {"footer.play", "#3b6e8c"},     {"footer.speedFill", "#d7e2ec"},
+         {"footer.speedText", "#1e2e3d"},  {"drawer.fill", "#eff4f8"},     {"drawer.activeStart", "#3b6e8c"},
+         {"settings.content", "#f2f6fa"},  {"settings.sidebar", "#ffffff"}, {"settings.card", "#e3ecf3"},
+         {"settings.cardBorder", "#c3d3e0"}, {"editor.accent", "#3b6e8c"}},
+        {{"app.surface", "#161f28"},       {"app.text", "#dbe7f2"},        {"app.accent", "#6da4c7"},
+         {"main.window", "#10171f"},       {"main.searchFill", "#1e2935"}, {"card.fill", "#1a242f"},
+         {"card.edge", "#2e3f50"},         {"footer.fill", "#131b23"},     {"footer.edge", "#2e3f50"},
+         {"footer.track", "#334659"},      {"footer.played", "#6da4c7"},   {"footer.handle", "#9bc7e3"},
+         {"footer.play", "#3b6e8c"},       {"footer.speedFill", "#1e2935"}, {"drawer.fill", "#131b23"},
+         {"drawer.activeStart", "#2d5975"}, {"popup.menuFill", "#1a242f"}, {"settings.content", "#141d26"},
+         {"settings.sidebar", "#10171f"},  {"settings.card", "#1e2a36"},   {"settings.cardBorder", "#2e3f50"},
+         {"editor.window", "#141d26"},     {"editor.accent", "#6da4c7"}},
+        SeasonalEffect::Rain));
+    themes.push_back(preset(
+        "builtin-seasonal-summer", trNoop("Summer Night"),
+        {{"app.surface", "#f5f8f2"},       {"app.text", "#1f2e24"},        {"app.accent", "#b88918"},
+         {"main.window", "#ebf1e6"},       {"main.searchFill", "#dbe5d4"}, {"main.searchText", "#1f2e24"},
+         {"card.fill", "#ffffff"},         {"card.edge", "#c7d6bc"},       {"footer.fill", "#ffffff"},
+         {"footer.edge", "#c7d6bc"},       {"footer.track", "#bdceb1"},    {"footer.played", "#b88918"},
+         {"footer.handle", "#2e6b4e"},     {"footer.play", "#2e6b4e"},     {"footer.speedFill", "#dbe5d4"},
+         {"footer.speedText", "#1f2e24"},  {"drawer.fill", "#f0f5ec"},     {"drawer.activeStart", "#2e6b4e"},
+         {"settings.content", "#f3f7f0"},  {"settings.sidebar", "#ffffff"}, {"settings.card", "#e5ede0"},
+         {"settings.cardBorder", "#c7d6bc"}, {"editor.accent", "#b88918"}},
+        {{"app.surface", "#121c22"},       {"app.text", "#e7f0e6"},        {"app.accent", "#ecc95e"},
+         {"main.window", "#0c1419"},       {"main.searchFill", "#1a2830"}, {"card.fill", "#152229"},
+         {"card.edge", "#29404b"},         {"footer.fill", "#0e171c"},     {"footer.edge", "#29404b"},
+         {"footer.track", "#2f4956"},      {"footer.played", "#ecc95e"},   {"footer.handle", "#ffe799"},
+         {"footer.play", "#2e6b4e"},       {"footer.speedFill", "#1a2830"}, {"drawer.fill", "#0e171c"},
+         {"drawer.activeStart", "#2b5e4a"}, {"popup.menuFill", "#152229"}, {"settings.content", "#101a20"},
+         {"settings.sidebar", "#0c1419"},  {"settings.card", "#182730"},   {"settings.cardBorder", "#29404b"},
+         {"editor.window", "#101a20"},     {"editor.accent", "#ecc95e"}},
+        SeasonalEffect::Fireflies));
+    return themes;
+}
+
 }  // namespace
 
 const std::vector<ThemeSection> &themeSections()
@@ -573,6 +783,43 @@ const ThemeDefinition *findBuiltInTheme(const QString &id)
     return nullptr;
 }
 
+const std::vector<ThemeDefinition> &seasonalThemes()
+{
+    static const std::vector<ThemeDefinition> themes = makeSeasonal();
+    return themes;
+}
+
+const ThemeDefinition *findSeasonalTheme(const QString &id)
+{
+    for (const ThemeDefinition &theme : seasonalThemes()) {
+        if (theme.id == id) {
+            return &theme;
+        }
+    }
+    return nullptr;
+}
+
+bool isSeasonalThemeActive(const QString &id, const QDate &date)
+{
+    for (const SeasonalWindow &window : kSeasonalWindows) {
+        if (id == QLatin1String(window.id)) {
+            return inSeasonalWindow(window, date);
+        }
+    }
+    return false;
+}
+
+std::vector<const ThemeDefinition *> activeSeasonalThemes(const QDate &date)
+{
+    std::vector<const ThemeDefinition *> result;
+    for (const ThemeDefinition &theme : seasonalThemes()) {
+        if (isSeasonalThemeActive(theme.id, date)) {
+            result.push_back(&theme);
+        }
+    }
+    return result;
+}
+
 QString defaultThemeId()
 {
     return QString::fromLatin1(kDefaultThemeId);
@@ -614,7 +861,9 @@ Theme composeTheme(AppTheme base, const ThemeColors &colors)
 
 Theme composeTheme(const ThemeDefinition &definition, AppTheme kind)
 {
-    return composeTheme(kind, definition.colors(kind));
+    Theme theme = composeTheme(kind, definition.colors(kind));
+    theme.seasonalEffect = definition.seasonalEffect;
+    return theme;
 }
 
 QString colorToText(const QColor &color)

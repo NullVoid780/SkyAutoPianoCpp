@@ -25,6 +25,7 @@
 #include "platform/window_attributes.hpp"
 #include "services/settings/config_service.hpp"
 #include "services/update/update_service.hpp"
+#include "ui/controllers/theme_controller.hpp"
 #include "ui/core/easing.hpp"
 #include "ui/core/elevation_layer.hpp"
 #include "ui/core/smooth_scroll.hpp"
@@ -41,6 +42,7 @@
 #include "ui/settings_window/advanced_tab.hpp"
 #include "ui/settings_window/reports_tab.hpp"
 #include "ui/theme_manager.hpp"
+#include "ui/widgets/seasonal_overlay.hpp"
 #include "ui/widgets/toast_host.hpp"
 
 namespace sky {
@@ -127,6 +129,7 @@ SettingsWindow::SettingsWindow(SettingsServices services, QWidget *owner)
                  ActionButton::Kind::Amber})),
       m_whatsNew(new ChangelogPanel(this)),
       m_toasts(new ToastHost(this)),
+      m_seasonal(new SeasonalOverlay(this)),
       m_pageFade(new QVariantAnimation(this))
 {
     setObjectName(QStringLiteral("SettingsWindow"));
@@ -236,6 +239,11 @@ SettingsWindow::SettingsWindow(SettingsServices services, QWidget *owner)
         });
     });
     connect(m_themes, &ThemesTab::toastRequested, this, &SettingsWindow::showToast);
+    if (m_seasonal) {
+        m_seasonal->setEffectsEnabled(m_services.themes.seasonalEffectsEnabled());
+        connect(&m_services.themes, &ThemeController::seasonalEffectsChanged, m_seasonal,
+                &SeasonalOverlay::setEffectsEnabled);
+    }
     connect(m_advanced, &AdvancedTab::logFolderRequested, this, [this] {
         if (!openLocalFolder(Paths::logDirectory())) {
             showToast(Toast{ToastType::Warning, {}, trUtf8("The logs folder could not be opened."), kDefaultToastMs});
@@ -717,6 +725,10 @@ void SettingsWindow::positionOverlays()
     m_shadows->raise();
     m_sidebar->raise();
     m_save->raise();
+    if (m_seasonal) {
+        m_seasonal->syncToWindow();
+        m_seasonal->raise();
+    }
     m_toasts->relayout();
 }
 

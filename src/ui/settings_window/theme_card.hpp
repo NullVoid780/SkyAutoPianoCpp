@@ -46,6 +46,7 @@ private:
     QString m_subtitle;
     Theme m_light;
     Theme m_dark;
+    SeasonalEffect m_seasonalEffect = SeasonalEffect::None;
     QPixmap m_previewCache;
     bool m_active = false;
     bool m_keyboardFocus = false;

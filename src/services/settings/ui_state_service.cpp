@@ -1,5 +1,7 @@
 #include "services/settings/ui_state_service.hpp"
 
+#include <algorithm>
+
 #include "core/file_system.hpp"
 #include "core/logger.hpp"
 #include "core/text_file.hpp"
@@ -114,6 +116,23 @@ void UiStateService::setThemeId(const std::string &id) {
     save();
 }
 
+std::string UiStateService::previousThemeId() const {
+    const auto found = m_raw.find("previousThemeId");
+    return found != m_raw.end() && found->is_string() ? found->get<std::string>() : std::string();
+}
+
+void UiStateService::setPreviousThemeId(const std::string &id) {
+    if (previousThemeId() == id) {
+        return;
+    }
+    if (id.empty()) {
+        m_raw.erase("previousThemeId");
+    } else {
+        m_raw["previousThemeId"] = id;
+    }
+    save();
+}
+
 bool UiStateService::quickStartDone() const {
     const auto found = m_raw.find("quickStartDone");
     return found != m_raw.end() && found->is_boolean() && found->get<bool>();
@@ -202,6 +221,58 @@ void UiStateService::setFollowSystemTheme(bool follow) {
     save();
 }
 
+bool UiStateService::autoThemeByTime() const {
+    const auto found = m_raw.find("autoThemeByTime");
+    return found != m_raw.end() && found->is_boolean() && found->get<bool>();
+}
+
+void UiStateService::setAutoThemeByTime(bool enabled) {
+    if (autoThemeByTime() == enabled && m_raw.contains("autoThemeByTime")) {
+        return;
+    }
+    m_raw["autoThemeByTime"] = enabled;
+    save();
+}
+
+bool UiStateService::seasonalEffectsEnabled() const {
+    const auto found = m_raw.find("seasonalEffects");
+    return found == m_raw.end() || !found->is_boolean() || found->get<bool>();
+}
+
+void UiStateService::setSeasonalEffectsEnabled(bool enabled) {
+    if (seasonalEffectsEnabled() == enabled && m_raw.contains("seasonalEffects")) {
+        return;
+    }
+    m_raw["seasonalEffects"] = enabled;
+    save();
+}
+
+bool UiStateService::seasonalThemesEnabled() const {
+    const auto found = m_raw.find("seasonalThemesEnabled");
+    return found != m_raw.end() && found->is_boolean() && found->get<bool>();
+}
+
+void UiStateService::setSeasonalThemesEnabled(bool enabled) {
+    if (seasonalThemesEnabled() == enabled && m_raw.contains("seasonalThemesEnabled")) {
+        return;
+    }
+    m_raw["seasonalThemesEnabled"] = enabled;
+    save();
+}
+
+bool UiStateService::seasonalThemesPromptShown() const {
+    const auto found = m_raw.find("seasonalThemesPromptShown");
+    return found != m_raw.end() && found->is_boolean() && found->get<bool>();
+}
+
+void UiStateService::setSeasonalThemesPromptShown() {
+    if (seasonalThemesPromptShown()) {
+        return;
+    }
+    m_raw["seasonalThemesPromptShown"] = true;
+    save();
+}
+
 bool UiStateService::legacyImportOffered() const {
     const auto found = m_raw.find("legacyImportOffered");
     return found != m_raw.end() && found->is_boolean() && found->get<bool>();
@@ -249,6 +320,21 @@ bool UiStateService::legacyRemoved() const {
 
 void UiStateService::setLegacyRemoved() {
     m_raw["legacyRemoved"] = true;
+    save();
+}
+
+bool UiStateService::isSeasonalBannerDismissed(const std::string &key) const {
+    const auto list = stringList(m_raw, "dismissedSeasonal");
+    return std::find(list.begin(), list.end(), key) != list.end();
+}
+
+void UiStateService::dismissSeasonalBanner(const std::string &key) {
+    if (key.empty() || isSeasonalBannerDismissed(key)) {
+        return;
+    }
+    auto list = stringList(m_raw, "dismissedSeasonal");
+    list.push_back(key);
+    m_raw["dismissedSeasonal"] = toJsonArray(list);
     save();
 }
 

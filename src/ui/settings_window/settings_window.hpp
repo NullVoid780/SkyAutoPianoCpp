@@ -25,6 +25,7 @@ class ElevationLayer;
 class GeneralTab;
 class KeyboardTab;
 class SaveButton;
+class SeasonalOverlay;
 class SettingsSidebar;
 class SmoothScroll;
 class ShortcutsTab;
@@ -130,6 +131,7 @@ private:
     ConfirmDialog *m_resetDialog;
     ChangelogPanel *m_whatsNew;
     ToastHost *m_toasts;
+    SeasonalOverlay *m_seasonal = nullptr;
     QVariantAnimation *m_pageFade;
     bool m_busy = false;
     bool m_closing = false;

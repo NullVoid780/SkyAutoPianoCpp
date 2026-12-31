@@ -188,6 +188,7 @@ add_library(sky_ui_base STATIC
     ui/widgets/markdown_view.cpp
     ui/widgets/progress_bar.cpp
     ui/widgets/search_field.cpp
+    ui/widgets/seasonal_overlay.cpp
     ui/widgets/seek_slider.cpp
     ui/widgets/select_box.cpp
     ui/widgets/settings_row.cpp
@@ -235,6 +236,7 @@ add_library(sky_ui_main STATIC
     ui/main_window/playlists_view.cpp
     ui/main_window/quick_start.cpp
     ui/main_window/scroll_top_button.cpp
+    ui/main_window/seasonal_opt_in_dialog.cpp
     ui/main_window/sheet_actions_menu.cpp
     ui/main_window/sheet_card_delegate.cpp
     ui/main_window/sheet_drop.cpp

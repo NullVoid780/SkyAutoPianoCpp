@@ -162,7 +162,12 @@ void Application::wire() {
         }
     });
     m_changelog = new ChangelogPanel(window);
-    connect(m_changelog, &Overlay::closed, this, [this] { m_updates->markChangelogShown(); });
+    connect(m_changelog, &Overlay::closed, this, [this] {
+        m_updates->markChangelogShown();
+        if (m_themes->shouldShowSeasonalOptIn() && m_uiState->quickStartDone()) {
+            m_mainWindow->showSeasonalOptIn();
+        }
+    });
     window->installEventFilter(this);
     updateMiniPlayerPresence();
     // Double-clicking the pill reuses the same restore path as a second
@@ -191,11 +196,54 @@ void Application::wire() {
     });
     connect(window, &MainWindow::settingsRequested, this, &Application::openSettings);
     connect(window, &MainWindow::editorRequested, this, &Application::openEditor);
+    connect(window, &MainWindow::seasonalBannerAccepted, this, [this](const QString &themeId) {
+        m_themes->select(themeId);
+        m_themes->dismissSeasonalBanner(themeId);
+    });
+    connect(window, &MainWindow::seasonalBannerDismissed, this, [this](const QString &themeId) {
+        m_themes->dismissSeasonalBanner(themeId);
+    });
+    connect(window, &MainWindow::seasonalOptInDecided, this, [this, window](bool enable) {
+        m_themes->completeSeasonalOptIn(enable);
+        if (enable) {
+            const auto active = activeSeasonalThemes();
+            if (active.size() > 1) {
+                std::vector<ThemeDefinition> choices;
+                choices.reserve(active.size());
+                for (const ThemeDefinition *theme : active) {
+                    if (theme) {
+                        choices.push_back(*theme);
+                    }
+                }
+                if (choices.size() > 1) {
+                    window->showSeasonalPicker(choices);
+                }
+            }
+        }
+    });
+    connect(window, &MainWindow::seasonalPickerDecided, this,
+            [this](const QString &themeId, const std::vector<QString> &shownIds) {
+                if (!themeId.isEmpty()) {
+                    m_themes->select(themeId);
+                }
+                m_themes->dismissSeasonalBanners(shownIds);
+            });
+    window->setSeasonalEffectsEnabled(m_themes->seasonalEffectsEnabled());
+    connect(m_themes.get(), &ThemeController::seasonalEffectsChanged, window,
+            &MainWindow::setSeasonalEffectsEnabled);
     connect(m_playback.get(), &PlaybackService::started, window, [this, window] {
         if (m_config->panel().minimizeOnPlay) {
             window->showMinimized();
+        } else {
+            window->celebrateSeasonal();
         }
     });
+    connect(m_playback.get(), &PlaybackService::stopped, window,
+            [window](bool manual) {
+                if (!manual) {
+                    window->celebrateSeasonal();
+                }
+            });
     connect(m_playback.get(), &PlaybackService::started, this, &Application::updateCrashState);
     m_skyWatcher = new SkyWindowWatcher(this);
     m_instrument = new InstrumentWatcher(this);
@@ -934,6 +982,17 @@ void Application::start(bool afterCrash) {
         showQuickStart();
     } else if (!m_uiState->legacyImportOffered()) {
         m_legacy->detect(false, false);
+    }
+    const auto pendingSeasonal = m_themes->pendingSeasonalBanners();
+    if (pendingSeasonal.size() > 1) {
+        m_mainWindow->showSeasonalPicker(pendingSeasonal);
+    } else if (pendingSeasonal.size() == 1) {
+        const auto &seasonal = pendingSeasonal.front();
+        m_mainWindow->showSeasonalBanner(seasonal.id,
+                                         toQString(trUtf8(fromQString(seasonal.name).c_str())));
+    } else if (m_uiState->quickStartDone() && m_themes->shouldShowSeasonalOptIn() &&
+               !m_changelog->isVisible()) {
+        m_mainWindow->showSeasonalOptIn();
     }
     if (afterCrash) {
         m_toasts->show(ToastType::Error,

@@ -61,6 +61,7 @@ protected:
 SettingsGroup::SettingsGroup(const QString &title, QWidget *parent)
     : QWidget(parent), m_card(new SectionPanel(this)), m_cardLayout(new QVBoxLayout(m_card))
 {
+    m_card->setObjectName(QStringLiteral("SettingsGroupCard"));
     m_cardLayout->setContentsMargins(0, 0, 0, 0);
     m_cardLayout->setSpacing(0);
 

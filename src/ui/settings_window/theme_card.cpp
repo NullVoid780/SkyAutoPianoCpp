@@ -34,9 +34,12 @@ ThemeCard::ThemeCard(const ThemeDefinition &definition, QWidget *parent)
     : QAbstractButton(parent),
       m_id(definition.id),
       m_name(definition.name),
-      m_subtitle(definition.builtIn ? tr("Built-in") : tr("Custom")),
+      m_subtitle(definition.seasonalEffect != SeasonalEffect::None
+                     ? tr("Seasonal")
+                     : (definition.builtIn ? tr("Built-in") : tr("Custom"))),
       m_light(composeTheme(definition, AppTheme::Light)),
       m_dark(composeTheme(definition, AppTheme::Dark)),
+      m_seasonalEffect(definition.seasonalEffect),
       m_hover(new HoverTracker(this, kHoverSlowMs))
 {
     setCursor(Qt::PointingHandCursor);
@@ -163,6 +166,23 @@ void ThemeCard::paintEvent(QPaintEvent *)
         painter.setPen(ink);
         painter.drawText(QRectF(badge.left() + 9 + 14 + 6, badge.top(), textWidth + 4, badge.height()),
                          Qt::AlignVCenter | Qt::AlignLeft, label);
+    }
+
+    if (m_seasonalEffect != SeasonalEffect::None) {
+        const QString liveLabel = tr("Live");
+        const QFont liveFont = FontLoader::font(11, QFont::DemiBold);
+        const qreal lw = QFontMetricsF(liveFont).horizontalAdvance(liveLabel);
+        const qreal bw = lw + 26.0;
+        const QRectF liveBadge(preview.right() - bw - 8.0, preview.top() + 8.0, bw, 22.0);
+        paintPill(painter, liveBadge, QColor(12, 16, 24, 175));
+        QColor dotColor = m_dark.hoverColor;
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(dotColor);
+        painter.drawEllipse(QPointF(liveBadge.left() + 10.0, liveBadge.center().y()), 3.2, 3.2);
+        painter.setFont(liveFont);
+        painter.setPen(QColor(248, 250, 252));
+        painter.drawText(QRectF(liveBadge.left() + 17.0, liveBadge.top(), lw + 4.0, liveBadge.height()),
+                         Qt::AlignVCenter | Qt::AlignLeft, liveLabel);
     }
 
     const qreal actionsLeft = m_actions.empty() ? width() - kInset : m_actions.front()->x() - 6;

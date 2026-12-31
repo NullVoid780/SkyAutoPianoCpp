@@ -9,6 +9,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMimeData>
+#include <QPainter>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollBar>
@@ -53,9 +54,12 @@
 #include "ui/main_window/sheet_drop.hpp"
 #include "ui/main_window/sky_status_chip.hpp"
 #include "ui/main_window/store_view.hpp"
+#include "ui/render/paint_utils.hpp"
 #include "ui/theme_manager.hpp"
 #include "ui/widgets/confirm_popup.hpp"
 #include "ui/widgets/icon_button.hpp"
+#include "ui/main_window/seasonal_opt_in_dialog.hpp"
+#include "ui/widgets/seasonal_overlay.hpp"
 #include "ui/widgets/state_card.hpp"
 #include "ui/widgets/toast_host.hpp"
 
@@ -97,6 +101,31 @@ QPushButton *makeBulkToggle(QWidget *parent) {
     button->setCursor(Qt::PointingHandCursor);
     return button;
 }
+
+class SeasonalBannerCard final : public QWidget {
+public:
+    explicit SeasonalBannerCard(QWidget *parent = nullptr) : QWidget(parent) {
+        setObjectName(QStringLiteral("SeasonalBanner"));
+        setFixedHeight(40);
+        connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, [this] { update(); });
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override {
+        const Theme &t = currentTheme();
+        QPainter painter(this);
+        preparePainter(painter);
+        const QRectF frame = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+        const QPainterPath path = roundedPath(frame, 10.0);
+        painter.fillPath(path, t.cardFill);
+        painter.setPen(QPen(t.neutralBorder, 1.0));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawPath(path);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(t.hoverColor);
+        painter.drawEllipse(QPointF(16.0, height() * 0.5), 4.0, 4.0);
+    }
+};
 
 }  // namespace
 
@@ -158,6 +187,69 @@ void MainWindow::buildLayout() {
     column->addWidget(m_headerBar);
     column->addSpacing(kHeaderGap);
 
+    auto *bannerHost = new QWidget(m_content);
+    auto *bannerOuter = new QHBoxLayout(bannerHost);
+    bannerOuter->setContentsMargins(kSidePadding, 0, kSidePadding, 6);
+    bannerOuter->setSpacing(0);
+    m_seasonalBanner = new SeasonalBannerCard(bannerHost);
+    auto *bannerRow = new QHBoxLayout(m_seasonalBanner);
+    bannerRow->setContentsMargins(28, 0, 8, 0);
+    bannerRow->setSpacing(8);
+    m_seasonalBannerText = new QLabel(m_seasonalBanner);
+    m_seasonalBannerTry = new QPushButton(tr("Try it"), m_seasonalBanner);
+    m_seasonalBannerTry->setCursor(Qt::PointingHandCursor);
+    m_seasonalBannerTry->setFixedHeight(26);
+    auto *bannerClose = new IconButton(
+        QStringLiteral("x-lg"), 12, QSize(26, 26),
+        IconButtonStyle{[] { return currentTheme().fontColor; },
+                        [] { return currentTheme().hoverColor; },
+                        {},
+                        {},
+                        6,
+                        0,
+                        kHoverMs},
+        m_seasonalBanner);
+    bannerClose->setToolTip(tr("Dismiss"));
+    bannerClose->setAccessibleName(tr("Dismiss"));
+    bannerRow->addWidget(m_seasonalBannerText, 1);
+    bannerRow->addWidget(m_seasonalBannerTry);
+    bannerRow->addWidget(bannerClose);
+    bannerOuter->addWidget(m_seasonalBanner);
+    m_seasonalBannerReveal = new ExpandReveal(bannerHost, kHeaderExpandMs, m_content);
+    column->addWidget(m_seasonalBannerReveal);
+
+    auto styleBanner = [this] {
+        const Theme &t = currentTheme();
+        const QColor accent = t.hoverColor;
+        const qreal luma = 0.299 * accent.redF() + 0.587 * accent.greenF() + 0.114 * accent.blueF();
+        const QColor onAccent = luma > 0.62 ? QColor("#111827") : QColor("#ffffff");
+        m_seasonalBannerText->setStyleSheet(
+            QStringLiteral("color: %1; font-size: 13px; background: transparent;")
+                .arg(t.fontColor.name()));
+        m_seasonalBannerTry->setStyleSheet(
+            QStringLiteral("QPushButton { background: %1; color: %2; border: none;"
+                           " border-radius: 7px; padding: 0 12px; font-size: 12px;"
+                           " font-weight: 600; }"
+                           " QPushButton:hover { background: %3; }")
+                .arg(accent.name(), onAccent.name(), accent.lighter(112).name()));
+    };
+    styleBanner();
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, styleBanner);
+    connect(m_seasonalBannerTry, &QPushButton::clicked, this, [this] {
+        const QString id = m_seasonalBannerId;
+        hideSeasonalBanner();
+        if (!id.isEmpty()) {
+            emit seasonalBannerAccepted(id);
+        }
+    });
+    connect(bannerClose, &QAbstractButton::clicked, this, [this] {
+        const QString id = m_seasonalBannerId;
+        hideSeasonalBanner();
+        if (!id.isEmpty()) {
+            emit seasonalBannerDismissed(id);
+        }
+    });
+
     m_pages = new QStackedWidget(m_content);
     column->addWidget(m_pages, 1);
 
@@ -208,6 +300,7 @@ void MainWindow::buildLayout() {
     m_confirm = new ConfirmPopup(this);
     m_toasts = new ToastHost(this);
     m_dropOverlay = new DropOverlay(this);
+    m_seasonal = new SeasonalOverlay(this);
 
     m_elevation->track(m_search, 10, [this] {
         if (!m_search->hasSearchFocus()) {
@@ -561,6 +654,71 @@ void MainWindow::setSkyStatus(const QString &text, int tone, const QString &tip)
     alignSearchWithNavToggle();
 }
 
+void MainWindow::showSeasonalBanner(const QString &themeId, const QString &themeName) {
+    m_seasonalBannerId = themeId;
+    if (m_seasonalBannerReveal) {
+        m_seasonalBannerReveal->setExpanded(false);
+    }
+    const QString message =
+        tr("The %1 seasonal theme is available. Would you like to enable it?\n\n"
+           "Your previous theme will be restored automatically when the season ends.")
+            .arg(themeName);
+    m_confirm->askWithLabels(
+        message, tr("Enable"), tr("Not now"),
+        [this, themeId] {
+            m_seasonalBannerId.clear();
+            emit seasonalBannerAccepted(themeId);
+        },
+        [this, themeId] {
+            m_seasonalBannerId.clear();
+            emit seasonalBannerDismissed(themeId);
+        });
+}
+
+void MainWindow::hideSeasonalBanner() {
+    m_seasonalBannerId.clear();
+    if (m_seasonalBannerReveal) {
+        m_seasonalBannerReveal->setExpanded(false);
+    }
+}
+
+void MainWindow::showSeasonalOptIn() {
+    if (!m_seasonalOptIn) {
+        m_seasonalOptIn = new SeasonalOptInDialog(this);
+        connect(m_seasonalOptIn, &SeasonalOptInDialog::decided, this,
+                &MainWindow::seasonalOptInDecided);
+        connect(m_seasonalOptIn, &SeasonalOptInDialog::themeChosen, this,
+                &MainWindow::seasonalPickerDecided);
+    }
+    m_seasonalOptIn->present();
+}
+
+void MainWindow::showSeasonalPicker(const std::vector<ThemeDefinition> &themes) {
+    if (themes.empty()) {
+        return;
+    }
+    if (!m_seasonalOptIn) {
+        m_seasonalOptIn = new SeasonalOptInDialog(this);
+        connect(m_seasonalOptIn, &SeasonalOptInDialog::decided, this,
+                &MainWindow::seasonalOptInDecided);
+        connect(m_seasonalOptIn, &SeasonalOptInDialog::themeChosen, this,
+                &MainWindow::seasonalPickerDecided);
+    }
+    m_seasonalOptIn->presentPicker(themes);
+}
+
+void MainWindow::setSeasonalEffectsEnabled(bool enabled) {
+    if (m_seasonal) {
+        m_seasonal->setEffectsEnabled(enabled);
+    }
+}
+
+void MainWindow::celebrateSeasonal() {
+    if (m_seasonal) {
+        m_seasonal->celebrate();
+    }
+}
+
 void MainWindow::openSheetMenu(int libraryIndex, const QRect &anchor) {
     const SheetEntry *entry = m_services.library.entry(libraryIndex);
     if (!entry) {
@@ -854,6 +1012,10 @@ void MainWindow::positionOverlays() {
     m_addButton->raise();
     m_drawer->raise();
     m_navToggle->raise();
+    if (m_seasonal) {
+        m_seasonal->syncToWindow();
+        m_seasonal->raise();
+    }
     m_toasts->relayout();
     m_dropOverlay->syncToWindow();
 }

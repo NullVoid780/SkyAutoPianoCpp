@@ -18,6 +18,7 @@ namespace sky {
 namespace {
 
 constexpr const char *kConfigFile = "config.json";
+constexpr int kConfigVersion = 2;
 constexpr std::array<const char *, 5> kShortcutKeys = {"pre", "play", "next", "increaseSpeed", "decreaseSpeed"};
 
 Error duplicateShortcut()
@@ -102,6 +103,7 @@ ConfigService::ConfigService(std::filesystem::path configDirectory, QObject *par
 OrderedJson ConfigService::defaults()
 {
     OrderedJson config = OrderedJson::object();
+    config["configVersion"] = kConfigVersion;
     config["panel"] = OrderedJson::object();
     config["panel"]["longPressMode"] = false;
     config["panel"]["speed"] = 1;
@@ -109,7 +111,7 @@ OrderedJson ConfigService::defaults()
     config["panel"]["autoSave"] = true;
     config["panel"]["minimizeOnPlay"] = true;
     config["panel"]["pauseWhenUnfocused"] = true;
-    config["panel"]["pauseWhenInstrumentClosed"] = true;
+    config["panel"]["pauseWhenInstrumentClosed"] = false;
     config["panel"]["miniPlayer"] = true;
     config["panel"]["miniPlayerX"] = nullptr;
     config["panel"]["miniPlayerY"] = nullptr;
@@ -148,8 +150,7 @@ Config ConfigService::fromJson(const OrderedJson &json)
     config.panel.autoSave = truthyMember(panel, "autoSave");
     config.panel.minimizeOnPlay = truthyMember(panel, "minimizeOnPlay");
     config.panel.pauseWhenUnfocused = !panel.contains("pauseWhenUnfocused") || truthyMember(panel, "pauseWhenUnfocused");
-    config.panel.pauseWhenInstrumentClosed =
-        !panel.contains("pauseWhenInstrumentClosed") || truthyMember(panel, "pauseWhenInstrumentClosed");
+    config.panel.pauseWhenInstrumentClosed = truthyMember(panel, "pauseWhenInstrumentClosed");
     config.panel.miniPlayer = !panel.contains("miniPlayer") || truthyMember(panel, "miniPlayer");
     if (panel.contains("miniPlayerX") && isFiniteNumber(panel["miniPlayerX"])) {
         config.panel.miniPlayerX = intMember(panel, "miniPlayerX", 0);
@@ -203,6 +204,16 @@ OrderedJson ConfigService::loadFromDisk()
     auto text = readTextFile(m_path);
     auto parsed = text ? parseJson<OrderedJson>(text.value()) : Result<OrderedJson>(text.error());
     bool updated = false;
+    if (parsed && parsed.value().is_object()) {
+        const int version = intMember(parsed.value(), "configVersion", 1);
+        if (version < kConfigVersion) {
+            if (parsed.value().contains("panel") && parsed.value()["panel"].is_object()) {
+                parsed.value()["panel"]["pauseWhenInstrumentClosed"] = false;
+            }
+            parsed.value()["configVersion"] = kConfigVersion;
+            updated = true;
+        }
+    }
     if (parsed && fillMissing(parsed.value(), defaults(), updated)) {
         if (updated) {
             if (auto written = atomicWrite(m_path, dumpJson(parsed.value(), 4)); !written) {
